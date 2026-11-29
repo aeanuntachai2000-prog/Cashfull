@@ -38,11 +38,13 @@
     { code: '1101', name: 'เงินสด', g: 1 },
     { code: '1102', name: 'ธนาคาร', g: 1 },
     { code: '1103', name: 'e-Wallet', g: 1 },
+    { code: '1150', name: 'เงินประกันการทำงาน', g: 1, hold: true },
     { code: '1190', name: 'ภาษีหัก ณ ที่จ่าย', g: 1, sys: 'wht' },
     { code: '2101', name: 'บัตรเครดิต', g: 2 },
     { code: '3101', name: 'ทุน (ยอดยกมา)', g: 3, sys: 'equity' },
     { code: '4101', name: 'เงินเดือน', g: 4, tax: '40(1)' },
     { code: '4102', name: 'โบนัส', g: 4, tax: '40(1)' },
+    { code: '4103', name: 'ค่าล่วงเวลา (OT)', g: 4, tax: '40(1)', kw: 'โอที|ot|ล่วงเวลา' },
     { code: '4201', name: 'ดอกเบี้ย/เงินปันผล', g: 4, tax: '40(4)' },
     { code: '4901', name: 'รายรับอื่น', g: 4, tax: 'none' },
     { code: '5101', name: 'อาหาร', g: 5, kw: 'ข้าว|กาแฟ|ก๋วยเตี๋ยว|ชา|ขนม|อาหาร|ตลาด|7-11|เซเว่น|ร้าน|น้ำดื่ม|บุฟเฟ่ต์|ส้มตำ' },
@@ -147,12 +149,18 @@
       if (f.splits && f.splits.length && tot !== f.amount) throw new Error('ยอดที่แยกยังไม่เท่ากับยอดบิล');
       L.push({ a: f.acc, dr: 0, cr: tot });
     } else if (kind === 'inc') {
-      const wht = f.wht || 0, ss = f.ss || 0, net = f.amount - wht - ss;
-      if (net < 0) throw new Error('ภาษีหักและประกันสังคมมากกว่ายอดรายรับ');
+      // payslip: amount = base pay (cat), ot -> otCat, deductions: wht, ss, deds[{a, amount}]
+      const wht = f.wht || 0, ss = f.ss || 0, ot = f.ot > 0 ? f.ot : 0;
+      const deds = (f.deds || []).filter((d) => d.amount > 0);
+      const dedSum = deds.reduce((x, d) => x + d.amount, 0);
+      const net = f.amount + ot - wht - ss - dedSum;
+      if (net < 0) throw new Error('ยอดหักรวมมากกว่ารายได้');
       if (net > 0) L.push({ a: f.acc, dr: net, cr: 0 });
       if (wht > 0) L.push({ a: '1190', dr: wht, cr: 0 });
       if (ss > 0) L.push({ a: '5109', dr: ss, cr: 0 });
+      deds.forEach((d) => { if (!d.a) throw new Error('เลือกบัญชีของรายการหักให้ครบ'); L.push({ a: d.a, dr: d.amount, cr: 0 }); });
       L.push({ a: f.cat, dr: 0, cr: f.amount });
+      if (ot > 0) L.push({ a: f.otCat || '4103', dr: 0, cr: ot });
     } else if (kind === 'tr') {
       if (f.from === f.to) throw new Error('บัญชีต้นทางและปลายทางต้องต่างกัน');
       L.push({ a: f.to, dr: f.amount, cr: 0 });
@@ -466,6 +474,12 @@
       now - (t.edited || t.ts) < win).sort((a, b) => b.ts - a.ts)[0] || null;
   }
 
+  // social security employee share: 5% of wage, wage floor 1,650, monthly cap = yearly cap / 12 (satang)
+  function ssAuto(wage, year) {
+    if (!(wage > 0)) return 0;
+    const cap = Math.round(rulesFor(Number(year) + 543).ssCap * 100 / 12);
+    return Math.min(cap, Math.round(Math.max(wage, 165000) * 0.05));
+  }
   // ---------- debts ----------
   // A debt is a liability account (g 2) carrying meta a.debt = {type:'loan'|'later', limit, rate, due, min} (money in satang, rate %/yr)
   const DEBT_TYPES = { loan: 'สินเชื่อเงินสด', later: 'จ่ายทีหลัง / บัตร' };
@@ -554,7 +568,18 @@
   // upgrade older data: split utilities into 3 categories
   function migrate(d) {
     d.settings = d.settings || {};
-    if (d.settings.mig >= 1) return;
+    if (!(d.settings.mig >= 1)) migrate1(d);
+    if (!(d.settings.mig >= 2)) {
+      d.settings.mig = 2;
+      ['4103', '1150'].forEach((c) => {
+        const def = DEFAULT_ACCOUNTS.find((x) => x.code === c);
+        if (d.accounts.some((x) => x.name === def.name)) return;
+        const code = d.accounts.some((x) => x.code === c) ? nextCode(d, def.g) : c;
+        d.accounts.push(Object.assign({ hidden: false }, def, { code: code }));
+      });
+    }
+  }
+  function migrate1(d) {
     d.settings.mig = 1;
     const a = d.accounts.find((x) => x.code === '5104');
     if (a && a.name === 'ค่าน้ำ ค่าไฟ ค่าเน็ต') { const def = DEFAULT_ACCOUNTS.find((x) => x.code === '5104'); a.name = def.name; a.kw = def.kw; }
@@ -587,8 +612,9 @@
     st.txns.forEach((t) => {
       t.lines.forEach((l) => { l.a = f(l.a); });
       const fm = t.form; if (!fm) return;
-      ['cat', 'acc', 'from', 'to', 'debt'].forEach((k) => { if (fm[k] != null) fm[k] = f(fm[k]); });
+      ['cat', 'acc', 'from', 'to', 'debt', 'otCat'].forEach((k) => { if (fm[k] != null) fm[k] = f(fm[k]); });
       if (fm.splits) fm.splits.forEach((x) => { x.cat = f(x.cat); });
+      if (fm.deds) fm.deds.forEach((x) => { x.a = f(x.a); });
       if (fm.bal) { const nb = {}; Object.keys(fm.bal).forEach((k) => { nb[f(k)] = fm.bal[k]; }); t.form.bal = nb; }
     });
     Object.keys(st.learn || {}).forEach((k) => { const x = st.learn[k]; x.cat = f(x.cat); x.acc = f(x.acc); });
@@ -626,7 +652,7 @@
   const api = {
     toSatang, fmt, today, iso, addDays, monthStart, monthEnd, shiftMonth, thDate, thMonth, TH_M,
     GROUPS, DEFAULT_ACCOUNTS, TAX_TYPES, rulesFor, newState, acct, accName, groupOf, nextCode,
-    trialSheet, migrate, checkCode, recode, DEBT_TYPES, debts, debtSplit, debtPayForm, saveDebt, payoff, obInfo, PREFIX, voucherKey, buildLines, isBalanced, txnTotal, saveTxn, voidTxn, setOpening, openingOf,
+    ssAuto, trialSheet, migrate, checkCode, recode, DEBT_TYPES, debts, debtSplit, debtPayForm, saveDebt, payoff, obInfo, PREFIX, voucherKey, buildLines, isBalanced, txnTotal, saveTxn, voidTxn, setOpening, openingOf,
     live, balance, rawBal, journal, ledger, trialBalance, balanceSheet, periodTotals, expenseByCat, flow,
     computeTax, bracketTax, withholdingPlan, suggest, guess, findDuplicate, exportData, importData, clone, validateForm
   };

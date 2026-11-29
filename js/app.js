@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.5.5';
+  const VERSION = '1.5.6';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -57,8 +57,9 @@
   const m = (sat, o) => (U.hide ? '••••' : C.fmt(sat, o));
   const mb = (baht) => (U.hide ? '••••' : Number(baht).toLocaleString('en-US', { maximumFractionDigits: 2 }));
   const accts = (pred) => ST.accounts.filter((a) => !a.hidden && pred(a)).sort((a, b) => a.code.localeCompare(b.code));
-  const payAccts = () => accts((a) => (a.g === 1 && a.sys !== 'wht') || a.g === 2);
-  const cashAccts = () => accts((a) => a.g === 1 && a.sys !== 'wht');
+  const payAccts = () => accts((a) => (a.g === 1 && a.sys !== 'wht' && !a.hold) || a.g === 2);
+  const cashAccts = () => accts((a) => a.g === 1 && a.sys !== 'wht' && !a.hold);
+  const dedAccts = () => accts((a) => (a.g === 1 && a.hold) || a.g === 2 || (a.g === 5 && !a.sys));
   const expCats = () => accts((a) => a.g === 5 && a.sys !== 'pit');
   const incCats = () => accts((a) => a.g === 4);
   const opts = (list, sel) => list.map((a) => `<option value="${a.code}"${a.code === sel ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
@@ -323,7 +324,7 @@
         <button class="btn primary" data-act="goOpening">ตั้งยอดยกมา</button></div>` : ''}
       <div class="monthbar"><button data-act="month" data-k="-1" aria-label="เดือนก่อน">‹</button><span>${C.thMonth(U.month)}</span><button data-act="month" data-k="1" aria-label="เดือนถัดไป">›</button></div>
       <div class="grid2" style="gap:8px">
-        <div class="stat"><div class="k">รายรับเดือนนี้</div><div class="v n pos" data-cu="inc" data-v="${pt.inc}">${m(pt.inc)}</div></div>
+        <div class="stat"><div class="k">รายรับเดือนนี้</div><div class="v n pos" data-cu="inc" data-v="${pt.inc}">${m(pt.inc)}</div>${(() => { const o = ST.accounts.find((a) => a.name === 'ค่าล่วงเวลา (OT)'); const v = o ? C.balance(ST, o.code, ms, me) : 0; return v > 0 ? `<div class="xs muted">รวม OT ${m(v)}</div>` : ''; })()}</div>
         <div class="stat"><div class="k">รายจ่ายเดือนนี้</div><div class="v n neg" data-cu="exp" data-v="${pt.exp}">${m(pt.exp)}</div></div>
       </div>
       <div class="card col" style="gap:8px">
@@ -384,7 +385,7 @@
       cat: kind === 'exp' ? lastAcc('exp', 'cat', '5101') : lastAcc('inc', 'cat', ic ? ic.code : '4101'),
       acc: kind === 'exp' ? lastAcc('exp', 'acc', '1101') : lastAcc('inc', 'acc', '1102'),
       from: lastAcc('tr', 'from', '1102'), to: lastAcc('tr', 'to', '1101'),
-      split: false, splits: [], wht: '', ss: '', guessed: false, touchedCat: false, touchedAcc: false
+      split: false, splits: [], wht: '', ss: '', ot: '', deds: [], ssTouched: false, guessed: false, touchedCat: false, touchedAcc: false
     };
     if (kind === 'exp' && !C.acct(ST, E.cat) && ex) E.cat = ex.code;
   }
@@ -394,7 +395,7 @@
     newEntry(t.kind);
     Object.assign(E, { editId: t.id, date: t.date, name: t.name, amount: String(f.amount / 100) });
     if (t.kind === 'exp') { E.acc = f.acc; E.cat = f.cat || E.cat; if (f.splits && f.splits.length) { E.split = true; E.splits = f.splits.map((s) => ({ cat: s.cat, amt: s2str(s.amount) })); } }
-    if (t.kind === 'inc') { E.acc = f.acc; E.cat = f.cat; E.wht = s2str(f.wht); E.ss = s2str(f.ss); }
+    if (t.kind === 'inc') { E.acc = f.acc; E.cat = f.cat; E.wht = s2str(f.wht); E.ss = s2str(f.ss); E.ot = s2str(f.ot); E.deds = (f.deds || []).map((d) => ({ a: d.a, amt: s2str(d.amount) })); E.ssTouched = true; }
     if (t.kind === 'tr') { E.from = f.from; E.to = f.to; }
     E.touchedCat = E.touchedAcc = true;
   }
@@ -402,7 +403,12 @@
   function formFromE() {
     const f = { date: E.date, name: E.name, amount: S(E.amount) };
     if (E.kind === 'exp') { f.acc = E.acc; if (E.split) f.splits = E.splits.map((s) => ({ cat: s.cat, amount: S(s.amt) })).filter((s) => s.amount > 0); else f.cat = E.cat; }
-    if (E.kind === 'inc') { f.cat = E.cat; f.acc = E.acc; f.wht = is401() ? S(E.wht) : 0; f.ss = is401() ? S(E.ss) : 0; }
+    if (E.kind === 'inc') {
+      f.cat = E.cat; f.acc = E.acc; const p = is401();
+      f.wht = p ? S(E.wht) : 0; f.ss = p ? S(E.ss) : 0;
+      if (p && S(E.ot) > 0) { f.ot = S(E.ot); f.otCat = (ST.accounts.find((a) => a.code === '4103' || a.name === 'ค่าล่วงเวลา (OT)') || { code: '4103' }).code; }
+      if (p) { const d = E.deds.map((x) => ({ a: x.a, amount: S(x.amt) })).filter((x) => x.amount > 0); if (d.length) f.deds = d; }
+    }
     if (E.kind === 'tr') { f.from = E.from; f.to = E.to; }
     return f;
   }
@@ -423,7 +429,13 @@
       fields += field('จาก', `<select class="select" data-in="eFrom">${opts(payAccts(), E.from)}</select>`);
       fields += field('ไปยัง', `<select class="select" data-in="eTo">${opts(payAccts(), E.to)}</select>`);
     }
-    const extra = k === 'inc' && is401() ? `<div class="grid2">${field('ภาษีหัก ณ ที่จ่าย', `<input class="input n" inputmode="decimal" data-in="eWht" value="${esc(E.wht)}" placeholder="0">`)}${field('ประกันสังคม', `<input class="input n" inputmode="decimal" data-in="eSs" value="${esc(E.ss)}" placeholder="0">`)}</div><div class="xs muted" style="margin-top:-6px">ใส่ยอดเต็มในช่องจำนวนเงิน (ก่อนหัก) ตามสลิปเงินเดือน</div>` : '';
+    const extra = k === 'inc' && is401() ? `<div class="slip col">
+        <div class="xs muted">สลิปเงินเดือน · ช่องจำนวนเงินด้านบน = เงินเดือนก่อนหัก</div>
+        <div class="grid2">${field('ค่าล่วงเวลา (OT)', `<input class="input n" inputmode="decimal" data-in="eOt" value="${esc(E.ot)}" placeholder="0">`)}${field('ภาษีหัก ณ ที่จ่าย', `<input class="input n" inputmode="decimal" data-in="eWht" value="${esc(E.wht)}" placeholder="0">`)}</div>
+        ${field('ประกันสังคม' + (E.ssTouched ? '' : ' · คำนวณให้ 5% สูงสุด ' + C.fmt(C.ssAuto(99999999, E.date.slice(0, 4)))), `<input class="input n" id="eSs" inputmode="decimal" data-in="eSs" value="${esc(E.ss)}" placeholder="0">`)}
+        ${E.deds.map((d, i) => `<div class="splitrow"><select class="select" style="flex:1" data-in="dedA" data-i="${i}" aria-label="หักเข้าบัญชี">${opts(dedAccts(), d.a)}</select><input class="input n" inputmode="decimal" data-in="dedAmt" data-i="${i}" value="${esc(d.amt)}" placeholder="0" aria-label="จำนวนเงิน"><button class="link" style="width:32px;font-size:20px;color:var(--muted)" data-act="dedDel" data-i="${i}" aria-label="ลบรายการหัก">×</button></div>`).join('')}
+        <button class="btn sm" style="border-style:dashed;color:var(--amber-t)" data-act="dedAdd">+ รายการหักอื่น (เช่น เงินประกันการทำงาน)</button>
+        <div class="slipsum" id="slipSum"></div></div>` : '';
     const split = k === 'exp' ? `<button class="btn row sb" style="height:40px;font-size:14px" data-act="splitToggle" aria-pressed="${E.split}"><span>แยกบิลหลายหมวด</span><span class="switch ${E.split ? 'on' : ''}"></span></button>
       ${E.split ? `<div class="splitbox">${E.splits.map((s, i) => `<div class="splitrow"><select class="select" style="flex:1" data-in="splitCat" data-i="${i}" aria-label="หมวด">${opts(expCats(), s.cat)}</select><input class="input n" inputmode="decimal" data-in="splitAmt" data-i="${i}" value="${esc(s.amt)}" placeholder="0" aria-label="จำนวนเงิน"><button class="link" style="width:32px;font-size:20px;color:var(--muted)" data-act="splitDel" data-i="${i}" aria-label="ลบบรรทัด">×</button></div>`).join('')}
         <button class="btn sm" style="border-style:dashed;color:var(--green-t)" data-act="splitAdd">+ เพิ่มหมวด</button>
@@ -462,6 +474,15 @@
       const ss = $('#splitSum'), sr = $('#splitRem');
       if (ss) ss.textContent = 'แยกแล้ว ' + C.fmt(sum) + ' จาก ' + C.fmt(bill);
       if (sr) { sr.textContent = rem === 0 ? 'ครบแล้ว ✓' : rem > 0 ? 'เหลือ ' + C.fmt(rem) : 'เกิน ' + C.fmt(-rem); sr.style.color = rem === 0 ? 'var(--green-t)' : 'var(--amber-t)'; }
+    }
+    // payslip: auto social security + net summary
+    if (E.kind === 'inc' && is401()) {
+      if (!E.ssTouched) { E.ss = s2str(C.ssAuto(S(E.amount), E.date.slice(0, 4))); const si = $('#eSs'); if (si && document.activeElement !== si) si.value = E.ss; }
+      const sm = $('#slipSum');
+      if (sm) {
+        const gross = S(E.amount) + S(E.ot), ded = S(E.wht) + S(E.ss) + E.deds.reduce((x, d) => x + S(d.amt), 0);
+        sm.innerHTML = `<div class="kv"><span>รายได้รวม${S(E.ot) ? ' (รวม OT ' + C.fmt(S(E.ot)) + ')' : ''}</span><span class="n pos">${C.fmt(gross)}</span></div><div class="kv"><span>หักรวม</span><span class="n neg">−${C.fmt(ded)}</span></div><div class="kv b"><span>เข้าบัญชี</span><span class="n">${C.fmt(gross - ded)}</span></div>`;
+      }
     }
     // preview
     const p = $('#preview');
@@ -1061,6 +1082,8 @@
       const rem = S(E.amount) - E.splits.reduce((s, x) => s + S(x.amt), 0);
       E.splits.push({ cat: '5199', amt: rem > 0 ? String(rem / 100) : '' }); render();
     },
+    dedAdd: () => { const h = dedAccts().find((a) => a.hold) || dedAccts()[0]; E.deds.push({ a: h ? h.code : '', amt: '' }); render(); },
+    dedDel: (el) => { E.deds.splice(Number(el.dataset.i), 1); render(); },
     splitDel: (el) => { E.splits.splice(Number(el.dataset.i), 1); if (!E.splits.length) E.split = false; render(); },
     save: () => commitSave(false),
     saveForce: () => { closeSheet(); commitSave(true); },
@@ -1153,14 +1176,17 @@
     eCat: (v) => { E.cat = v; E.touchedCat = true; const was = is401(); if (E.kind === 'inc') render(); else entryRefresh(); },
     eAcc: (v) => { E.acc = v; E.touchedAcc = true; entryRefresh(); },
     eFrom: (v) => { E.from = v; entryRefresh(); }, eTo: (v) => { E.to = v; entryRefresh(); },
-    eWht: (v) => { E.wht = v; entryRefresh(); }, eSs: (v) => { E.ss = v; entryRefresh(); },
+    eWht: (v) => { E.wht = v; entryRefresh(); }, eSs: (v) => { E.ss = v; E.ssTouched = true; entryRefresh(); },
+    eOt: (v) => { E.ot = v.replace(/[^0-9.]/g, ''); entryRefresh(); },
+    dedA: (v, el) => { E.deds[Number(el.dataset.i)].a = v; entryRefresh(); },
+    dedAmt: (v, el) => { E.deds[Number(el.dataset.i)].amt = v.replace(/[^0-9.]/g, ''); entryRefresh(); },
     splitCat: (v, el) => { E.splits[Number(el.dataset.i)].cat = v; entryRefresh(); },
     splitAmt: (v, el) => { E.splits[Number(el.dataset.i)].amt = v.replace(/[^0-9.]/g, ''); entryRefresh(); },
     obDate: () => {},
     dpCalc: () => dpCalc(),
     plAmt: (v) => { const n = Number(String(v).replace(/[,\s]/g, '')); if (isFinite(n) && n >= 0) { U.planAmt = Math.round(n * 100); const y = $('#sheet .sheet').scrollTop; debtPlanSheet(); $('#sheet .sheet').scrollTop = y; } }
   };
-  const LIVE = { eName: 1, eWht: 1, eSs: 1, splitAmt: 1, dpCalc: 1 }; // handled on 'input'
+  const LIVE = { eName: 1, eWht: 1, eSs: 1, eOt: 1, dedAmt: 1, splitAmt: 1, dpCalc: 1 }; // handled on 'input'
   document.addEventListener('input', (e) => { const el = e.target.closest('[data-in]'); if (el && LIVE[el.dataset.in]) I[el.dataset.in](el.value, el, e); });
   document.addEventListener('change', (e) => {
     const el = e.target.closest('[data-in]');
