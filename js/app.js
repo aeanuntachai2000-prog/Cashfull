@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.5.10';
+  const VERSION = '1.5.11';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -443,7 +443,7 @@
         ${field('ประกันสังคม' + (E.ssTouched ? '' : ' · คำนวณให้ 5% สูงสุด ' + C.fmt(C.ssAuto(99999999, E.date.slice(0, 4)))), `<input class="input n" id="eSs" inputmode="decimal" data-in="eSs" value="${esc(E.ss)}" placeholder="0">`)}
         ${E.deds.map((d, i) => `<div class="splitrow"><select class="select" style="flex:1" data-in="dedA" data-i="${i}" aria-label="หักเข้าบัญชี">${opts(dedAccts(), d.a)}</select><input class="input n" inputmode="decimal" data-in="dedAmt" data-i="${i}" value="${esc(d.amt)}" placeholder="0" aria-label="จำนวนเงิน"><button class="link" style="width:32px;font-size:20px;color:var(--muted)" data-act="dedDel" data-i="${i}" aria-label="ลบรายการหัก">×</button></div>`).join('')}
         <button class="btn sm" style="border-style:dashed;color:var(--amber-t)" data-act="dedAdd">+ รายการหักอื่น (เช่น เงินประกันการทำงาน)</button>
-        <div class="slipsum" id="slipSum"></div></div>` : '';
+        <div class="slipsum" id="slipSum"></div></div>` : k === 'inc' ? `<button class="btn sm" style="border-style:dashed;color:var(--green-t)" data-act="toSalary">บันทึกเงินเดือนแบบสลิป (OT, ประกันสังคม, รายการหัก)</button>` : '';
     const split = k === 'exp' ? `<button class="btn row sb" style="height:40px;font-size:14px" data-act="splitToggle" aria-pressed="${E.split}"><span>แยกบิลหลายหมวด</span><span class="switch ${E.split ? 'on' : ''}"></span></button>
       ${E.split ? `<div class="splitbox">${E.splits.map((s, i) => `<div class="splitrow"><select class="select" style="flex:1" data-in="splitCat" data-i="${i}" aria-label="หมวด">${opts(expCats(), s.cat)}</select><input class="input n" inputmode="decimal" data-in="splitAmt" data-i="${i}" value="${esc(s.amt)}" placeholder="0" aria-label="จำนวนเงิน"><button class="link" style="width:32px;font-size:20px;color:var(--muted)" data-act="splitDel" data-i="${i}" aria-label="ลบบรรทัด">×</button></div>`).join('')}
         <button class="btn sm" style="border-style:dashed;color:var(--green-t)" data-act="splitAdd">+ เพิ่มหมวด</button>
@@ -1090,6 +1090,7 @@
       const rem = S(E.amount) - E.splits.reduce((s, x) => s + S(x.amt), 0);
       E.splits.push({ cat: '5199', amt: rem > 0 ? String(rem / 100) : '' }); render();
     },
+    toSalary: () => { const sal = ST.accounts.find((x) => x.code === '4101' && !x.hidden) || ST.accounts.find((x) => x.g === 4 && x.tax === '40(1)' && !x.hidden); if (!sal) { toast('ไม่พบหมวดเงินได้ 40(1) ในผังบัญชี'); return; } E.cat = sal.code; E.touchedCat = true; render(); },
     dedAdd: () => { const h = dedAccts().find((a) => a.hold) || dedAccts()[0]; E.deds.push({ a: h ? h.code : '', amt: '' }); render(); },
     dedDel: (el) => { E.deds.splice(Number(el.dataset.i), 1); render(); },
     splitDel: (el) => { E.splits.splice(Number(el.dataset.i), 1); if (!E.splits.length) E.split = false; render(); },
