@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.4.3';
+  const VERSION = '1.4.4';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -604,7 +604,7 @@
         <label class="list-row" style="cursor:default"><span style="flex:1;font-size:14px">ทดลองลูกเล่นโลโก้</span><select class="select" style="width:150px;margin:0;height:38px;line-height:38px" data-in="fxDemo">${[['', 'ตามจริง'], ['moon', 'เที่ยงคืน'], ['pay', 'วันเงินเดือนออก'], ['newyear', 'ปีใหม่'], ['songkran', 'สงกรานต์'], ['warn', 'ใช้เกินรายรับ']].map(([v, t]) => `<option value="${v}"${(U.fxDemo || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <div class="list-row" style="cursor:default">${LOGO}<span style="flex:1"><span style="display:block;font-size:14px">Cashfull</span><span class="xs muted">เวอร์ชัน ${VERSION} · ${C.live(ST).length} รายการ</span></span></div>
       </div>
-      <input type="file" id="restoreFile" accept="application/json,.json" hidden>
+      <input type="file" id="restoreFile" hidden>
       <input type="file" id="xlFile" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
     </div>`;
   };
