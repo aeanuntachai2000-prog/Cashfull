@@ -51,31 +51,50 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function drawSun(ctx, x, y, R, t, inc, hide) {
-    const pulse = 1 + 0.06 * Math.sin(t / 650) + 0.02 * Math.sin(t / 170);
-    // wide outer halo
-    let g = ctx.createRadialGradient(x, y, R * 0.8, x, y, R * 5.2 * pulse);
-    g.addColorStop(0, 'rgba(255,170,90,.30)'); g.addColorStop(0.35, 'rgba(232,131,58,.12)'); g.addColorStop(1, 'rgba(232,131,58,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 5.2 * pulse, 0, 6.283); ctx.fill();
-    // soft rotating rays
-    ctx.save(); ctx.translate(x, y); ctx.rotate(t / 9000); ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 12; i++) {
-      const L = R * (2.3 + 0.9 * Math.abs(Math.sin(i * 1.7 + t / 900))) * pulse, w = R * (i % 2 ? 0.22 : 0.34);
-      const rg = ctx.createLinearGradient(0, 0, L, 0); rg.addColorStop(0, 'rgba(255,214,140,.38)'); rg.addColorStop(1, 'rgba(255,170,90,0)');
-      ctx.fillStyle = rg; ctx.beginPath(); ctx.moveTo(R * 0.6, -w); ctx.lineTo(L, 0); ctx.lineTo(R * 0.6, w); ctx.closePath(); ctx.fill();
-      ctx.rotate(Math.PI * 2 / 12);
+    const pulse = 1 + 0.025 * Math.sin(t / 900);
+    // wide soft halo
+    let g = ctx.createRadialGradient(x, y, R * 0.9, x, y, R * 5.5 * pulse);
+    g.addColorStop(0, 'rgba(255,178,96,.26)'); g.addColorStop(0.18, 'rgba(255,150,70,.13)'); g.addColorStop(0.45, 'rgba(232,120,50,.05)'); g.addColorStop(1, 'rgba(232,120,50,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 5.5 * pulse, 0, 6.283); ctx.fill();
+    // living corona: many faint wavy layers stacked -> soft, flowing edge (no hard rays)
+    const L = 18;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let j = L - 1; j >= 0; j--) {
+      const f = j / (L - 1), base = R * (1.05 + f * 1.25) * pulse, amp = 0.03 + f * 0.13, N = 56;
+      ctx.beginPath();
+      for (let i = 0; i <= N; i++) {
+        const a2 = i / N * 6.283;
+        const n = 0.5 * Math.sin(a2 * 5 + t / 1500 + f) + 0.3 * Math.sin(a2 * 8 - t / 1900 - f * 2) + 0.2 * Math.sin(a2 * 13 + t / 900);
+        const r = base * (1 + amp * n);
+        if (i) ctx.lineTo(x + Math.cos(a2) * r, y + Math.sin(a2) * r); else ctx.moveTo(x + Math.cos(a2) * r, y + Math.sin(a2) * r);
+      }
+      ctx.closePath();
+      const al = 0.045 * (1 - f) + 0.007;
+      ctx.fillStyle = `rgba(${255},${Math.round(215 - f * 80)},${Math.round(150 - f * 90)},${al.toFixed(3)})`;
+      ctx.fill();
     }
     ctx.restore();
-    // inner corona
-    g = ctx.createRadialGradient(x, y, R * 0.9, x, y, R * 2.1 * pulse);
-    g.addColorStop(0, 'rgba(255,236,190,.75)'); g.addColorStop(0.3, 'rgba(255,190,110,.35)'); g.addColorStop(1, 'rgba(255,150,70,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 2.1 * pulse, 0, 6.283); ctx.fill();
-    g = ctx.createRadialGradient(x - R * 0.25, y - R * 0.3, R * 0.1, x, y, R);
-    g.addColorStop(0, '#FFF6DE'); g.addColorStop(0.45, '#FFD27A'); g.addColorStop(0.85, '#F2A24B'); g.addColorStop(1, '#E8833A');
+    // disc with limb darkening
+    g = ctx.createRadialGradient(x, y, 0, x, y, R);
+    g.addColorStop(0, '#FFF7E4'); g.addColorStop(0.35, '#FFE3A3'); g.addColorStop(0.7, '#FFC163'); g.addColorStop(0.92, '#F59A3E'); g.addColorStop(1, '#E9822F');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, 6.283); ctx.fill();
-    // granules
+    // slow soft surface flow
     ctx.save(); ctx.beginPath(); ctx.arc(x, y, R, 0, 6.283); ctx.clip();
-    for (let i = 0; i < 7; i++) { const a = i * 0.9 + t / 4000, rr = R * (0.35 + (i % 3) * 0.2); ctx.fillStyle = 'rgba(255,240,200,.10)'; ctx.beginPath(); ctx.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr, R * 0.22, 0, 6.283); ctx.fill(); }
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.05 + t / 6000 * (i % 2 ? 1 : -1), rr = R * (0.25 + (i % 3) * 0.22), sx = x + Math.cos(a) * rr, sy = y + Math.sin(a) * rr;
+      const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, R * 0.45);
+      sg.addColorStop(0, i % 2 ? 'rgba(255,250,230,.16)' : 'rgba(230,120,40,.10)'); sg.addColorStop(1, 'rgba(255,200,120,0)');
+      ctx.fillStyle = sg; ctx.fillRect(x - R, y - R, R * 2, R * 2);
+    }
+    // gentle top-left sheen
+    const hg = ctx.createRadialGradient(x - R * 0.35, y - R * 0.4, 0, x - R * 0.35, y - R * 0.4, R * 0.8);
+    hg.addColorStop(0, 'rgba(255,255,245,.35)'); hg.addColorStop(1, 'rgba(255,255,245,0)');
+    ctx.fillStyle = hg; ctx.fillRect(x - R, y - R, R * 2, R * 2);
     ctx.restore();
+    // thin glowing rim
+    g = ctx.createRadialGradient(x, y, R * 0.9, x, y, R * 1.12);
+    g.addColorStop(0, 'rgba(255,220,150,0)'); g.addColorStop(0.45, 'rgba(255,225,160,.5)'); g.addColorStop(1, 'rgba(255,190,110,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 1.12, 0, 6.283); ctx.fill();
     ctx.fillStyle = '#4A2A0C'; ctx.textAlign = 'center';
     ctx.font = `500 ${Math.max(9, R * 0.3)}px 'IBM Plex Sans Thai',sans-serif`; ctx.fillText('รายรับ', x, y - R * 0.08);
     ctx.font = `600 ${Math.max(10, R * 0.36)}px 'IBM Plex Sans Thai',sans-serif`; ctx.fillText(hide ? '••••' : fmt(inc), x, y + R * 0.36);
