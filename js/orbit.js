@@ -1,0 +1,166 @@
+/* Cashfull "expense universe": categories as lit 3D-looking planets orbiting income (the sun). Canvas 2D. */
+(function () {
+  'use strict';
+  const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const COLORS = ['#4BE3A6', '#B98CFF', '#6EA8FF', '#FF6FB1', '#3FE0FF', '#FFD23F', '#D7DEEA'];
+  let cur = null;
+
+  const hex = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+  const mix = (c, t, k) => { const a = hex(c), b = hex(t); return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(',')})`; };
+  const rgba = (c, a) => { const v = hex(c); return `rgba(${v[0]},${v[1]},${v[2]},${a})`; };
+  const fmt = (sat) => Math.round(sat / 100).toLocaleString('en-US');
+
+  function mount(cv, info, data) {
+    unmount();
+    const ctx = cv.getContext('2d');
+    const st = { cv, ctx, info, data, W: 0, H: 0, dpr: 1, t0: performance.now(), sel: 0, hits: [], raf: 0, alive: true, born: performance.now() };
+    // build planets: top 5 + others
+    const cats = data.cats.slice(0, 5);
+    const rest = data.cats.slice(5).reduce((s, c) => s + c.v, 0);
+    const restPrev = data.cats.slice(5).reduce((s, c) => s + (c.prev || 0), 0);
+    if (rest) cats.push({ name: 'อื่น ๆ', v: rest, prev: restPrev });
+    const tot = cats.reduce((s, c) => s + c.v, 0) || 1;
+    st.planets = cats.map((c, i) => ({ ...c, share: c.v / tot, color: c.name === 'อื่น ๆ' ? '#D7DEEA' : COLORS[Math.min(i, COLORS.length - 2)], phase: i * 2.1 + 0.6, band: i % 2 === 1, ring: i === 0 }));
+    st.tot = tot;
+    const ro = new ResizeObserver(() => size(st)); ro.observe(cv); st.ro = ro;
+    cv.addEventListener('click', st.onClick = (e) => {
+      const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      let best = -1, d = 1e9;
+      st.hits.forEach((h) => { const dd = Math.hypot(x - h.x, y - h.y); if (dd < h.r + 14 && dd < d) { d = dd; best = h.i; } });
+      if (best >= 0) { st.sel = best; renderInfo(st); if (RM) frame(st, performance.now()); }
+    });
+    cur = st; size(st); renderInfo(st);
+    const loop = (now) => { if (!st.alive) return; if (!document.hidden) frame(st, now); st.raf = requestAnimationFrame(loop); };
+    if (RM) frame(st, performance.now()); else st.raf = requestAnimationFrame(loop);
+  }
+  function unmount() { if (!cur) return; cur.alive = false; cancelAnimationFrame(cur.raf); cur.ro.disconnect(); cur.cv.removeEventListener('click', cur.onClick); cur = null; }
+  function size(st) {
+    st.dpr = Math.min(2, window.devicePixelRatio || 1);
+    st.W = st.cv.clientWidth; st.H = st.cv.clientHeight;
+    st.cv.width = Math.round(st.W * st.dpr); st.cv.height = Math.round(st.H * st.dpr);
+    if (RM) frame(st, performance.now());
+  }
+  function renderInfo(st) {
+    const p = st.planets[st.sel]; if (!p || !st.info) { if (st.info) st.info.innerHTML = ''; return; }
+    const hide = st.data.hide, d = p.v - (p.prev || 0), pct = p.prev ? Math.round(d / p.prev * 100) : null;
+    const chg = !p.prev ? '<span class="muted">ไม่มีเดือนก่อน</span>' : d === 0 ? '<span class="muted">เท่าเดือนก่อน</span>'
+      : `<span style="color:${d > 0 ? 'var(--red-t)' : 'var(--green-t)'}">${d > 0 ? '+' : '−'}${pct === null ? '' : Math.abs(pct) + '%'} จากเดือนก่อน</span>`;
+    st.info.innerHTML = `<span class="sw" style="background:${p.color};width:10px;height:10px;border-radius:5px"></span><span style="font-weight:500">${esc(p.name)}</span>
+      <span class="n">${hide ? '••••' : fmt(p.v)}</span><span class="muted n">${Math.round(p.share * 100)}%</span><span class="xs" style="margin-left:auto">${hide ? '' : chg}</span>`;
+  }
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function drawSun(ctx, x, y, R, t, inc, hide) {
+    const pulse = 1 + 0.06 * Math.sin(t / 650) + 0.02 * Math.sin(t / 170);
+    // wide outer halo
+    let g = ctx.createRadialGradient(x, y, R * 0.8, x, y, R * 5.2 * pulse);
+    g.addColorStop(0, 'rgba(255,170,90,.30)'); g.addColorStop(0.35, 'rgba(232,131,58,.12)'); g.addColorStop(1, 'rgba(232,131,58,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 5.2 * pulse, 0, 6.283); ctx.fill();
+    // soft rotating rays
+    ctx.save(); ctx.translate(x, y); ctx.rotate(t / 9000); ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 12; i++) {
+      const L = R * (2.3 + 0.9 * Math.abs(Math.sin(i * 1.7 + t / 900))) * pulse, w = R * (i % 2 ? 0.22 : 0.34);
+      const rg = ctx.createLinearGradient(0, 0, L, 0); rg.addColorStop(0, 'rgba(255,214,140,.38)'); rg.addColorStop(1, 'rgba(255,170,90,0)');
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.moveTo(R * 0.6, -w); ctx.lineTo(L, 0); ctx.lineTo(R * 0.6, w); ctx.closePath(); ctx.fill();
+      ctx.rotate(Math.PI * 2 / 12);
+    }
+    ctx.restore();
+    // inner corona
+    g = ctx.createRadialGradient(x, y, R * 0.9, x, y, R * 2.1 * pulse);
+    g.addColorStop(0, 'rgba(255,236,190,.75)'); g.addColorStop(0.3, 'rgba(255,190,110,.35)'); g.addColorStop(1, 'rgba(255,150,70,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 2.1 * pulse, 0, 6.283); ctx.fill();
+    g = ctx.createRadialGradient(x - R * 0.25, y - R * 0.3, R * 0.1, x, y, R);
+    g.addColorStop(0, '#FFF6DE'); g.addColorStop(0.45, '#FFD27A'); g.addColorStop(0.85, '#F2A24B'); g.addColorStop(1, '#E8833A');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, 6.283); ctx.fill();
+    // granules
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, R, 0, 6.283); ctx.clip();
+    for (let i = 0; i < 7; i++) { const a = i * 0.9 + t / 4000, rr = R * (0.35 + (i % 3) * 0.2); ctx.fillStyle = 'rgba(255,240,200,.10)'; ctx.beginPath(); ctx.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr, R * 0.22, 0, 6.283); ctx.fill(); }
+    ctx.restore();
+    ctx.fillStyle = '#4A2A0C'; ctx.textAlign = 'center';
+    ctx.font = `500 ${Math.max(9, R * 0.3)}px 'IBM Plex Sans Thai',sans-serif`; ctx.fillText('รายรับ', x, y - R * 0.08);
+    ctx.font = `600 ${Math.max(10, R * 0.36)}px 'IBM Plex Sans Thai',sans-serif`; ctx.fillText(hide ? '••••' : fmt(inc), x, y + R * 0.36);
+  }
+  function drawRing(ctx, x, y, r, color, front) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-0.38);
+    ctx.lineWidth = r * 0.22; ctx.strokeStyle = rgba(color, 0.5);
+    ctx.beginPath(); ctx.ellipse(0, 0, r * 1.85, r * 0.52, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = r * 0.07; ctx.strokeStyle = rgba('#FFFFFF', 0.28);
+    ctx.beginPath(); ctx.ellipse(0, 0, r * 1.62, r * 0.45, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+  function drawPlanet(ctx, p, x, y, r, lx, ly, dim, t) {
+    // atmosphere glow
+    let g = ctx.createRadialGradient(x, y, r * 0.9, x, y, r * 1.45);
+    g.addColorStop(0, rgba(p.color, 0.55 * dim)); g.addColorStop(1, rgba(p.color, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 1.45, 0, 6.283); ctx.fill();
+    // lit body: highlight toward the sun
+    g = ctx.createRadialGradient(x + lx * r * 0.45, y + ly * r * 0.45, r * 0.05, x, y, r * 1.02);
+    g.addColorStop(0, mix(p.color, '#FFFFFF', 0.6)); g.addColorStop(0.5, p.color); g.addColorStop(1, mix(p.color, '#05060A', 0.3));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.clip();
+    if (p.band) { // gas-giant bands
+      for (let i = -2; i <= 2; i++) { ctx.fillStyle = i % 2 ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.12)'; ctx.beginPath(); ctx.ellipse(x, y + i * r * 0.36 + Math.sin(t / 3000 + i) * r * 0.03, r * 1.2, r * 0.11, -0.12, 0, 6.283); ctx.fill(); }
+    } else { // craters / continents
+      ctx.fillStyle = 'rgba(0,0,0,.13)';
+      [[-0.35, -0.2, 0.22], [0.3, 0.25, 0.17], [0.05, 0.5, 0.12]].forEach(([dx, dy, rr]) => { ctx.beginPath(); ctx.arc(x + dx * r, y + dy * r, rr * r, 0, 6.283); ctx.fill(); });
+    }
+    // night side shadow
+    g = ctx.createRadialGradient(x - lx * r * 1.1, y - ly * r * 1.1, r * 0.2, x - lx * r * 0.6, y - ly * r * 0.6, r * 1.6);
+    g.addColorStop(0, 'rgba(3,4,8,.38)'); g.addColorStop(0.55, 'rgba(3,4,8,.14)'); g.addColorStop(1, 'rgba(3,4,8,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.restore();
+    // rim light on the sun side
+    ctx.save(); ctx.lineWidth = Math.max(1, r * 0.08); ctx.strokeStyle = rgba('#FFF3DE', 0.6 * dim);
+    const a0 = Math.atan2(ly, lx); ctx.beginPath(); ctx.arc(x, y, r * 0.96, a0 - 1.0, a0 + 1.0); ctx.stroke(); ctx.restore();
+    if (dim < 1) { ctx.fillStyle = `rgba(7,8,13,${(1 - dim) * 0.6})`; ctx.beginPath(); ctx.arc(x, y, r * 1.01, 0, 6.283); ctx.fill(); }
+  }
+
+  function frame(st, now) {
+    const { ctx, W, H, dpr, planets } = st; if (!W || !H) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const t = Math.max(0, now - st.t0), grow = RM ? 1 : Math.max(0, Math.min(1, (now - st.born) / 900)), ease = 1 - Math.pow(1 - grow, 3);
+    const cx = W / 2, cy = H * 0.5, tilt = 0.46, minD = Math.min(W, H / tilt * 0.5);
+    const sunR = Math.max(16, Math.min(W, H) * 0.085);
+    const rin = sunR * 3, rout = Math.max(rin, Math.min(W * 0.46, (H * 0.36) / tilt));
+    const n = planets.length, step = n > 1 ? (rout - rin) / (n - 1) : 0;
+    // orbits
+    planets.forEach((p, i) => {
+      const R = (rin + i * step) * ease;
+      ctx.strokeStyle = i === st.sel ? rgba(p.color, 0.45) : 'rgba(255,255,255,.09)'; ctx.lineWidth = i === st.sel ? 1.2 : 1;
+      ctx.setLineDash(i === st.sel ? [] : [2, 5]); ctx.beginPath(); ctx.ellipse(cx, cy, R, R * tilt, 0, 0, 6.283); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    const pos = planets.map((p, i) => {
+      const R = (rin + i * step) * ease, w = 0.00042 / Math.pow(1 + i * 0.45, 1.1);
+      const a = p.phase + (RM ? 0 : t * w);
+      const x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R * tilt, depth = Math.sin(a); // -1 far, +1 near
+      const sc = 0.78 + 0.22 * (depth + 1) / 2;
+      const r = Math.max(5, Math.min(sunR * 0.85, Math.sqrt(p.share) * minD * 0.13)) * sc * ease;
+      const dx = cx - x, dy = cy - y, dl = Math.hypot(dx, dy) || 1;
+      return { p, i, x, y, r, lx: dx / dl, ly: dy / dl, dim: 0.86 + 0.14 * (depth + 1) / 2 };
+    }).sort((a, b) => a.y - b.y);
+    st.hits = []; let sunDone = false;
+    const label = (q) => {
+      ctx.textAlign = 'center'; ctx.globalAlpha = 0.6 + 0.4 * q.dim;
+      ctx.fillStyle = '#ECEEF2'; ctx.font = `${q.i === st.sel ? 600 : 500} 11px 'IBM Plex Sans Thai',sans-serif`;
+      ctx.fillText(q.p.name, q.x, q.y + q.r + 13);
+      ctx.fillStyle = '#9AA1AF'; ctx.font = `400 10px 'IBM Plex Sans Thai',sans-serif`;
+      ctx.fillText(st.data.hide ? '••••' : fmt(q.p.v), q.x, q.y + q.r + 25); ctx.globalAlpha = 1;
+    };
+    pos.forEach((q) => {
+      if (!sunDone && q.y >= cy) { drawSun(ctx, cx, cy, sunR, t, st.data.inc, st.data.hide); sunDone = true; }
+      if (q.i === st.sel) {
+        const br = 0.5 + 0.5 * Math.sin(t / 450), gr = ctx.createRadialGradient(q.x, q.y, q.r * 0.9, q.x, q.y, q.r * (1.9 + 0.3 * br));
+        gr.addColorStop(0, rgba(q.p.color, 0.55 + 0.2 * br)); gr.addColorStop(1, rgba(q.p.color, 0));
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(q.x, q.y, q.r * (1.9 + 0.3 * br), 0, 6.283); ctx.fill();
+      }
+      if (q.p.ring) drawRing(ctx, q.x, q.y, q.r, q.p.color, false);
+      drawPlanet(ctx, q.p, q.x, q.y, q.r, q.lx, q.ly, q.dim, t);
+      if (q.p.ring) drawRing(ctx, q.x, q.y, q.r, q.p.color, true);
+      label(q);
+      st.hits.push({ i: q.i, x: q.x, y: q.y, r: q.r });
+    });
+    if (!sunDone) drawSun(ctx, cx, cy, sunR, t, st.data.inc, st.data.hide);
+  }
+  window.CFOrbit = { mount, unmount };
+})();
