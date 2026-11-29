@@ -226,7 +226,7 @@ input,select{-webkit-appearance:none;appearance:none}
 @keyframes popOut{to{opacity:0;transform:scale(.9)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}.splash{animation:spOut .2s 1s both!important}#app.booting .view,#app.booting .tabbar,#app.booting .plus{transform:none;filter:none}}
 
-.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:2px 16px;scroll-behavior:smooth;touch-action:pan-x}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:2px 0;touch-action:pan-x}
 .chips::-webkit-scrollbar{display:none}
 .chips button{flex:none;height:34px;padding:0 15px;border-radius:17px;border:1px solid var(--border);background:rgba(24,27,36,.6);color:var(--muted);font-size:13px;transition:transform .12s,background-color .15s,color .15s}
 .chips button.on{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:600}
@@ -239,8 +239,10 @@ input,select{-webkit-appearance:none;appearance:none}
 .ts{padding:0 0 4px}
 .tsv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:11px;text-align:right}
 .tsv i{font-style:normal;font-size:9px;color:var(--muted);margin-left:2px}
-.tsh{position:sticky;top:0;padding:9px 12px 7px;color:var(--muted);border-bottom:1px solid var(--line);background:var(--card-solid);border-radius:14px 14px 0 0;z-index:1}
+.tsh{position:sticky;top:0;padding:8px 12px 6px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line);background:var(--card-solid);border-radius:14px 14px 0 0;z-index:1}
 .tsr{padding:6px 12px;border-bottom:1px solid rgba(255,255,255,.04)}
 .tsn{font-size:12.5px;margin-bottom:1px}
 .tsg{font-size:11px;font-weight:600;padding:7px 12px 3px;background:transparent!important}
 .tst{border-bottom:0;background:rgba(255,255,255,.03)}.tst .tsn{font-weight:600}.tst .tsv{font-weight:600;line-height:1.5}
+.tsh .tsv{color:var(--muted)}.tsh1{grid-template-columns:repeat(2,minmax(0,1fr))!important;margin-bottom:3px;font-weight:600}
+.tsh1 span{text-align:center;border-bottom:1px solid var(--line);padding-bottom:3px;margin-left:8px}
