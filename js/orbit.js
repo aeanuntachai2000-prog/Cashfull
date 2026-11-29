@@ -154,7 +154,9 @@
       const a = p.phase + (RM ? 0 : t * w);
       const x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R * tilt, depth = Math.sin(a); // -1 far, +1 near
       const sc = 0.78 + 0.22 * (depth + 1) / 2;
-      const r = Math.max(5, Math.min(sunR * 0.85, Math.sqrt(p.share) * minD * 0.13)) * sc * ease;
+      // size vs income: planet area ~ amount / income (sun = whole income); if spending beats income, scale by spending
+      const ref = Math.max(st.data.inc || 0, st.tot);
+      const r = Math.max(4, Math.min(sunR * 0.95, sunR * 0.8 * Math.sqrt(p.v / ref))) * sc * ease;
       const dx = cx - x, dy = cy - y, dl = Math.hypot(dx, dy) || 1;
       return { p, i, x, y, r, lx: dx / dl, ly: dy / dl, dim: 0.86 + 0.14 * (depth + 1) / 2 };
     }).sort((a, b) => a.y - b.y);

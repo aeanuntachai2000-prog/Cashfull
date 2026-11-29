@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.5.6';
+  const VERSION = '1.5.10';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -216,11 +216,19 @@
     return { title: C.thMonth(ym) + ' (รายวัน)', rows: C.flow(ST, b) };
   }
   function chartSVG(rows, type) {
-    const W = 320, H = 98, top = 6, base = 80, ph = base - top, n = rows.length, cw = W / n;
-    const mx = Math.max(1, ...rows.map((r) => Math.max(r.inc, r.exp)));
+    const padL = 28, FW = 320, W = FW - padL, H = 98, top = 8, base = 80, ph = base - top, n = rows.length, cw = W / n;
+    const raw = Math.max(1, ...rows.map((r) => Math.max(r.inc, r.exp)));
+    // nice scale: top tick = 1/2/2.5/5 x 10^k (in baht), gridlines at half and top
+    const nice = (v) => { const b = v / 100, p = Math.pow(10, Math.floor(Math.log10(Math.max(b, 1)))); const k = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((x) => x * p >= b); return k * p * 100; };
+    const mx = nice(raw);
     const y = (v) => base - Math.max(0, v) / mx * ph;
-    let g = '';
-    [0.33, 0.66].forEach((f) => { g += `<line x1="0" x2="${W}" y1="${base - ph * f}" y2="${base - ph * f}" stroke="#22262E"/>`; });
+    const lab = (v) => { const b = v / 100; return b >= 1000 ? (b / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'k' : String(Math.round(b)); };
+    let g = '', ax = '';
+    [0.5, 1].forEach((f) => {
+      g += `<line x1="0" x2="${W}" y1="${base - ph * f}" y2="${base - ph * f}" stroke="#22262E"/>`;
+      ax += `<text class="yl" x="${padL - 5}" y="${base - ph * f + 3}" text-anchor="end">${lab(mx * f)}</text>`;
+    });
+    ax += `<text class="yl" x="${padL - 5}" y="${base + 3}" text-anchor="end">0</text>`;
     g += `<line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="#2E333D"/>`;
     if (type === 'line') {
       const pts = (k) => rows.map((r, i) => `${(i + 0.5) * cw},${y(r[k]).toFixed(1)}`).join(' ');
@@ -250,7 +258,7 @@
         g += `<text x="${(i + 0.5) * cw}" y="${H - 6}" text-anchor="middle">${esc(r.label)}</text>`;
       }
     });
-    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟเงินเข้าและเงินออก">${g}</svg>`;
+    return `<svg class="chart" viewBox="0 0 ${FW} ${H}" role="img" aria-label="กราฟเงินเข้าและเงินออก สเกลสูงสุด ${lab(mx)} บาท">${ax}<g transform="translate(${padL},0)">${g}</g></svg>`;
   }
   const PALETTE = ['#3DD598', '#5B82FF', '#E8833A', '#C2AEFF', '#6B7280'];
   function donut(cats) {
@@ -327,7 +335,11 @@
         <div class="stat"><div class="k">รายรับเดือนนี้</div><div class="v n pos" data-cu="inc" data-v="${pt.inc}">${m(pt.inc)}</div>${(() => { const o = ST.accounts.find((a) => a.name === 'ค่าล่วงเวลา (OT)'); const v = o ? C.balance(ST, o.code, ms, me) : 0; return v > 0 ? `<div class="xs muted">รวม OT ${m(v)}</div>` : ''; })()}</div>
         <div class="stat"><div class="k">รายจ่ายเดือนนี้</div><div class="v n neg" data-cu="exp" data-v="${pt.exp}">${m(pt.exp)}</div></div>
       </div>
-      <div class="card col" style="gap:8px">
+      <div class="card orbitcard">
+        <div class="row sb"><span style="font-size:13px;font-weight:500">รายจ่ายตามหมวด</span><span class="small muted">เหลือเก็บ <span class="n ${pt.net >= 0 ? 'pos' : 'neg'}" data-cu="net" data-v="${pt.net}">${m(pt.net)}</span></span></div>
+        ${cats.length ? '<canvas id="orbitCv" aria-label="ดาวเคราะห์รายจ่ายแต่ละหมวดโคจรรอบรายรับ แตะดาวเพื่อดูรายละเอียด"></canvas><div id="orbitInfo" class="orbitinfo small"></div>' : '<div class="empty" style="margin:auto">ยังไม่มีรายจ่ายในเดือนนี้</div>'}
+      </div>
+      <div class="card col flowcard" style="gap:8px">
         <div class="row sb"><div class="col" style="gap:0"><span style="font-size:13px;font-weight:500">กระแสเงิน</span><span class="xs muted"><span class="pos">เข้า <b class="n" style="font-weight:500">${m(fd.rows.reduce((s, r) => s + r.inc, 0))}</b></span> · <span class="neg">ออก <b class="n" style="font-weight:500">${m(fd.rows.reduce((s, r) => s + r.exp, 0))}</b></span></span></div>
           <div class="seg" style="grid-template-columns:repeat(2,34px);padding:2px;border-radius:10px">
             <button class="${U.ct === 'bar' ? 'on' : ''}" style="height:30px;border-radius:8px" data-act="ct" data-k="bar" aria-label="กราฟแท่ง"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 20V11M12 20V5M18 20v-6"/></svg></button>
@@ -337,10 +349,6 @@
           ${[['7', '7 วัน'], ['this', 'เดือนนี้'], ['last', 'เดือนก่อน']].map(([k, t]) => `<button class="${U.rg === k ? 'on' : ''}" style="height:30px;font-size:12px" data-act="rg" data-k="${k}">${t}</button>`).join('')}
         </div>
         ${chartSVG(fd.rows, U.ct)}
-      </div>
-      <div class="card orbitcard">
-        <div class="row sb"><span style="font-size:13px;font-weight:500">รายจ่ายตามหมวด</span><span class="small muted">เหลือเก็บ <span class="n ${pt.net >= 0 ? 'pos' : 'neg'}" data-cu="net" data-v="${pt.net}">${m(pt.net)}</span></span></div>
-        ${cats.length ? '<canvas id="orbitCv" aria-label="ดาวเคราะห์รายจ่ายแต่ละหมวดโคจรรอบรายรับ แตะดาวเพื่อดูรายละเอียด"></canvas><div id="orbitInfo" class="orbitinfo small"></div>' : '<div class="empty" style="margin:auto">ยังไม่มีรายจ่ายในเดือนนี้</div>'}
       </div>
     </div>`;
   };
