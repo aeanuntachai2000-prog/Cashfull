@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.3';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -114,6 +114,7 @@
   function render() {
     const v = $('#view');
     const fn = SCREENS[U.screen] || SCREENS.home;
+    const oc = $('#accChips'), chipX = oc ? oc.scrollLeft : null;
     v.innerHTML = fn();
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.to === U.screen));
     const fresh = lastScreen !== U.screen; lastScreen = U.screen;
@@ -129,7 +130,20 @@
       } else CFOrbit.unmount();
     }
     if (U.screen === 'entry') entryRefresh();
-    const ch = $('#accChips .on'); if (ch) { const c = ch.parentNode; c.scrollLeft = ch.offsetLeft - (c.clientWidth - ch.offsetWidth) / 2; }
+    const c = $('#accChips');
+    if (c) {
+      // 3 copies of the menu -> endless loop; keep the view inside the middle copy
+      const n = c.children.length / 3, setW = c.children[n].offsetLeft - c.children[0].offsetLeft;
+      const centerOf = (b) => b.offsetLeft + b.offsetWidth / 2;
+      const ons = Array.prototype.filter.call(c.children, (b) => b.classList.contains('on'));
+      const mid = (chipX == null ? setW : chipX) + c.clientWidth / 2;
+      const ch = ons.slice().sort((a, b) => Math.abs(centerOf(a) - mid) - Math.abs(centerOf(b) - mid))[0];
+      const x = centerOf(chipX == null ? ons[1] : ch) - c.clientWidth / 2;
+      const norm = () => { if (c.scrollLeft < setW * 0.5) c.scrollLeft += setW; else if (c.scrollLeft > setW * 1.5) c.scrollLeft -= setW; };
+      let t = null; c.addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(norm, 160); }, { passive: true });
+      if (chipX == null || RM) { c.scrollLeft = x; norm(); }
+      else { c.scrollLeft = chipX; requestAnimationFrame(() => c.scrollTo({ left: x, behavior: 'smooth' })); }
+    }
   }
   function go(s) {
     if (s !== 'entry') E = null;
@@ -452,7 +466,7 @@
   // ----- accounts -----
   SCREENS.acc = function () {
     const tabs = [['journal', 'สมุดรายวัน'], ['ledger', 'แยกประเภท'], ['trial', 'งบทดลอง'], ['bs', 'งบดุล'], ['debt', 'หนี้'], ['tax', 'ภาษี']]
-      .map(([k, t]) => `<button class="${U.accTab === k ? 'on' : ''}" data-act="accTab" data-k="${k}">${t}</button>`).join('');
+      .map(([k, t]) => `<button class="${U.accTab === k ? 'on' : ''}" data-act="accTab" data-k="${k}">${t}</button>`).join('').repeat(3);
     const range = `<div class="grid2">${field('ตั้งแต่วันที่', dateIn('from', U.from))}${field('ถึงวันที่', dateIn('to', U.to))}</div>`;
     let body = '';
     if (U.accTab === 'journal') body = range + journalView();
@@ -489,21 +503,20 @@
   function trialView() {
     const ts = C.trialSheet(ST, U.from, U.to), T = ts.t;
     if (!ts.rows.length) return '<div class="card empty">ยังไม่มีข้อมูล</div>';
-    const bal = (v) => v ? `${m(Math.abs(v))}<i>${v > 0 ? 'Dr' : 'Cr'}</i>` : '<span class="dim">-</span>';
     const amt = (v) => v ? m(v) : '<span class="dim">-</span>';
     const gName = { 1: 'สินทรัพย์', 2: 'หนี้สิน', 3: 'ส่วนของเจ้าของ', 4: 'รายได้', 5: 'ค่าใช้จ่าย' };
     let lastG = 0;
     const rows = ts.rows.map((r) => {
       const h = r.g !== lastG ? `<div class="tsg g${r.g}">${gName[r.g]}</div>` : ''; lastG = r.g;
-      return `${h}<div class="tsr"><div class="tsn">${esc(r.name)}</div><div class="tsv n"><span>${bal(r.ob)}</span><span>${amt(r.dr)}</span><span>${amt(r.cr)}</span><span>${bal(r.cb)}</span></div></div>`;
+      return `${h}<div class="tsr"><div class="tsn">${esc(r.name)}</div><div class="tsv n"><span>${amt(r.ob > 0 ? r.ob : 0)}</span><span>${amt(r.ob < 0 ? -r.ob : 0)}</span><span>${amt(r.dr)}</span><span>${amt(r.cr)}</span></div></div>`;
     }).join('');
     const chk = (k, a, b) => `<div class="kv"><span>${k}</span><span class="n">${m(a)} / ${m(b)} <b class="${a === b ? 'pos' : 'neg'}">${a === b ? '✓' : '✗'}</b></span></div>`;
-    return `<div class="card flush ts"><div class="tsv tsh"><span>ยกมา</span><span>เดบิต</span><span>เครดิต</span><span>ยกไป</span></div>${rows}
-      <div class="tsr tst"><div class="tsn">รวม</div><div class="tsv n"><span>${m(T.obDr)}<i>Dr</i><br>${m(T.obCr)}<i>Cr</i></span><span>${m(T.dr)}</span><span>${m(T.cr)}</span><span>${m(T.cbDr)}<i>Dr</i><br>${m(T.cbCr)}<i>Cr</i></span></div></div></div>
+    return `<div class="card flush ts"><div class="tsh"><div class="tsv tsh1"><span>ยอดยกมา</span><span>ระหว่างงวด</span></div><div class="tsv"><span>เดบิต</span><span>เครดิต</span><span>เดบิต</span><span>เครดิต</span></div></div>${rows}
+      <div class="tsr tst"><div class="tsn">รวม</div><div class="tsv n"><span>${m(T.obDr)}</span><span>${m(T.obCr)}</span><span>${m(T.dr)}</span><span>${m(T.cr)}</span></div></div></div>
       <div class="card col" style="gap:0">
         <div class="small" style="font-weight:600;margin-bottom:2px">ตรวจสมดุล (เดบิต / เครดิต)</div>
         ${chk('ยอดยกมา', T.obDr, T.obCr)}${chk('ระหว่างงวด', T.dr, T.cr)}${chk('ยอดยกไป', T.cbDr, T.cbCr)}</div>
-      <div class="xs muted" style="line-height:1.5">ยกมา = ยอด ณ วันก่อนวันเริ่มต้น · รายได้และค่าใช้จ่ายของงวดก่อนรวมเป็นยอดสะสมไว้ในส่วนของเจ้าของ</div>`;
+      <div class="xs muted" style="line-height:1.5">ยอดยกมา = ยอด ณ วันก่อนวันเริ่มต้น · รายได้และค่าใช้จ่ายของงวดก่อนรวมเป็นยอดสะสมไว้ในส่วนของเจ้าของ</div>`;
   }
   function bsView() {
     const b = C.balanceSheet(ST, U.bsDate);
