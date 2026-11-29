@@ -48,13 +48,16 @@
     { code: '5101', name: 'อาหาร', g: 5, kw: 'ข้าว|กาแฟ|ก๋วยเตี๋ยว|ชา|ขนม|อาหาร|ตลาด|7-11|เซเว่น|ร้าน|น้ำดื่ม|บุฟเฟ่ต์|ส้มตำ' },
     { code: '5102', name: 'เดินทาง', g: 5, kw: 'รถ|bts|mrt|grab|bolt|แท็กซี่|taxi|น้ำมัน|ทางด่วน|วิน|เรือ|ตั๋ว' },
     { code: '5103', name: 'ที่พัก', g: 5, kw: 'เช่า|ห้อง|คอนโด|ส่วนกลาง' },
-    { code: '5104', name: 'ค่าน้ำ ค่าไฟ ค่าเน็ต', g: 5, kw: 'ค่าไฟ|ค่าน้ำ|เน็ต|internet|มือถือ|โทรศัพท์|ais|true|dtac' },
+    { code: '5104', name: 'ค่าโทรศัพท์/อินเทอร์เน็ต', g: 5, kw: 'เน็ต|internet|wifi|มือถือ|โทรศัพท์|ค่าโทร|ais|true|dtac|3bb' },
+    { code: '5111', name: 'ค่าไฟฟ้า', g: 5, kw: 'ค่าไฟ|ไฟฟ้า|กฟน|กฟภ|mea|pea' },
+    { code: '5112', name: 'ค่าน้ำประปา', g: 5, kw: 'ค่าน้ำ|ประปา|กปน|กปภ|mwa|pwa' },
     { code: '5105', name: 'ของใช้', g: 5, kw: 'ของใช้|สบู่|ยาสีฟัน|ทิชชู่|ผงซักฟอก|lotus|โลตัส|บิ๊กซี|big c|makro|แม็คโคร' },
     { code: '5106', name: 'ช้อปปิ้ง', g: 5, kw: 'เสื้อ|รองเท้า|shopee|lazada|กระเป๋า' },
     { code: '5107', name: 'สุขภาพ', g: 5, kw: 'ยา|หมอ|โรงพยาบาล|คลินิก|ฟัน|ฟิตเนส|gym' },
     { code: '5108', name: 'บันเทิง', g: 5, kw: 'หนัง|netflix|spotify|youtube|เกม|คอนเสิร์ต' },
     { code: '5109', name: 'ประกันสังคม', g: 5, sys: 'ss' },
     { code: '5110', name: 'เบี้ยประกัน', g: 5, kw: 'ประกัน' },
+    { code: '5180', name: 'ดอกเบี้ยจ่าย', g: 5, sys: 'int' },
     { code: '5190', name: 'ภาษีเงินได้', g: 5, sys: 'pit' },
     { code: '5199', name: 'อื่น ๆ', g: 5 }
   ];
@@ -463,6 +466,76 @@
       now - (t.edited || t.ts) < win).sort((a, b) => b.ts - a.ts)[0] || null;
   }
 
+  // ---------- debts ----------
+  // A debt is a liability account (g 2) carrying meta a.debt = {type:'loan'|'later', limit, rate, due, min} (money in satang, rate %/yr)
+  const DEBT_TYPES = { loan: 'สินเชื่อเงินสด', later: 'จ่ายทีหลัง / บัตร' };
+  function debts(st, asOf) {
+    return st.accounts.filter((a) => a.g === 2 && a.debt && !a.hidden)
+      .map((a) => Object.assign({ code: a.code, name: a.name, bal: balance(st, a.code, null, asOf) }, a.debt));
+  }
+  function balExcl(st, code, asOf, exclId) {
+    let v = 0;
+    live(st).forEach((t) => { if (t.id !== exclId && t.date <= asOf) t.lines.forEach((l) => { if (l.a === code) v += l.cr - l.dr; }); });
+    return v;
+  }
+  function lastPayDate(st, code, before, exclId) {
+    let last = null;
+    live(st).forEach((t) => { if (t.id !== exclId && t.kind !== 'ob' && t.date <= before && t.lines.some((l) => l.a === code && l.dr > 0) && (!last || t.date > last)) last = t.date; });
+    return last;
+  }
+  const estInterest = (bal, rate, days) => Math.max(0, Math.round(bal * (rate || 0) / 100 * days / 365));
+  // o: {date, debt, acc, amount, after (satang|null)}; returns {before, principal, interest, est, err}
+  function debtSplit(st, o, exclId) {
+    const before = balExcl(st, o.debt, o.date, exclId), d = (acct(st, o.debt) || {}).debt || {};
+    let interest, est = false;
+    if (o.after != null && o.after !== '') {
+      interest = o.amount - (before - o.after);
+      if (o.after > before) return { before, err: 'ยอดหนี้หลังจ่ายมากกว่ายอดก่อนจ่าย' };
+      if (interest < 0) return { before, err: 'ยอดหนี้หลังจ่ายน้อยเกินไป (ลดลงมากกว่าที่จ่าย)' };
+    } else {
+      const lp = lastPayDate(st, o.debt, o.date, exclId);
+      const days = lp ? Math.max(1, Math.round((new Date(o.date) - new Date(lp)) / 864e5)) : 30;
+      interest = Math.min(o.amount, estInterest(before, d.rate, days)); est = true;
+    }
+    const principal = Math.min(before > 0 ? before : o.amount, o.amount - interest);
+    return { before, principal, interest: o.amount - principal, est };
+  }
+  function debtPayForm(st, o, exclId) {
+    const r = debtSplit(st, o, exclId);
+    if (r.err) throw new Error(r.err);
+    const splits = [];
+    if (r.principal > 0) splits.push({ cat: o.debt, amount: r.principal });
+    if (r.interest > 0) splits.push({ cat: '5180', amount: r.interest });
+    return { date: o.date, name: o.name || ('ชำระ ' + accName(st, o.debt)), acc: o.acc, amount: o.amount, splits, debt: o.debt, after: o.after == null || o.after === '' ? null : o.after };
+  }
+  function obInfo(st) { const t = st.txns.find((x) => x.kind === 'ob' && !x.void); return { date: t ? t.date : st.settings.startDate, bal: t ? clone(t.form.bal) : {} }; }
+  // create (code null) or update a debt; start = balance at opening date
+  function saveDebt(st, code, name, meta, start) {
+    let a = code && acct(st, code);
+    if (!a) { a = { code: nextCode(st, 2), name: name, g: 2, hidden: false }; st.accounts.push(a); }
+    a.name = name; a.debt = clone(meta);
+    if (start != null) { const o = obInfo(st); if (start) o.bal[a.code] = start; else delete o.bal[a.code]; setOpening(st, o.date, o.bal); }
+    return a;
+  }
+  // monthly simulation. list: [{name, bal, rate, min}] (satang). method 'rate' | 'small'
+  function payoff(list, monthly, method) {
+    const ds = list.filter((d) => d.bal > 0).map((d) => ({ name: d.name, code: d.code, bal: d.bal, rate: d.rate || 0, min: d.min || 0, done: null }));
+    let month = 0, interest = 0, first = null;
+    const pick = method === 'small' ? (a, b) => a.bal - b.bal || b.rate - a.rate : (a, b) => b.rate - a.rate || a.bal - b.bal;
+    while (ds.some((d) => d.bal > 0) && month < 600) {
+      month++;
+      ds.forEach((d) => { if (d.bal > 0) { const i = Math.round(d.bal * d.rate / 1200); d.bal += i; interest += i; } });
+      let budget = monthly;
+      ds.forEach((d) => { if (d.bal > 0) { const p = Math.min(d.bal, d.min, budget); d.bal -= p; budget -= p; } });
+      const order = ds.filter((d) => d.bal > 0).sort(pick);
+      if (month === 1) first = order[0] ? order[0].name : null;
+      for (let k = 0; k < order.length && budget > 0; k++) { const p = Math.min(order[k].bal, budget); order[k].bal -= p; budget -= p; }
+      ds.forEach((d) => { if (d.bal <= 0 && !d.done) { d.bal = 0; d.done = month; } });
+    }
+    const ok = !ds.some((d) => d.bal > 0);
+    return { months: ok ? month : null, interest: interest, first: first, order: ds.slice().sort((a, b) => (a.done || 1e9) - (b.done || 1e9)) };
+  }
+
   // ---------- backup ----------
   function exportData(st) { return JSON.stringify({ app: 'Cashfull', exported: new Date().toISOString(), data: st }, null, 1); }
   function importData(text) {
@@ -472,9 +545,78 @@
     d.txns.forEach((t) => { if (!t.void && !isBalanced(t.lines)) throw new Error('พบรายการไม่สมดุล: ' + t.no); });
     d.settings = Object.assign(newState().settings, d.settings || {});
     d.counters = d.counters || {}; d.learn = d.learn || {};
+    migrate(d);
     // make sure system accounts exist
     DEFAULT_ACCOUNTS.filter((a) => a.sys).forEach((a) => { if (!d.accounts.find((x) => x.code === a.code)) d.accounts.push(Object.assign({ hidden: false }, a)); });
     return d;
+  }
+
+  // upgrade older data: split utilities into 3 categories
+  function migrate(d) {
+    d.settings = d.settings || {};
+    if (d.settings.mig >= 1) return;
+    d.settings.mig = 1;
+    const a = d.accounts.find((x) => x.code === '5104');
+    if (a && a.name === 'ค่าน้ำ ค่าไฟ ค่าเน็ต') { const def = DEFAULT_ACCOUNTS.find((x) => x.code === '5104'); a.name = def.name; a.kw = def.kw; }
+    ['5111', '5112'].forEach((c) => {
+      const def = DEFAULT_ACCOUNTS.find((x) => x.code === c);
+      if (d.accounts.some((x) => x.name === def.name)) return;
+      const code = d.accounts.some((x) => x.code === c) ? nextCode(d, 5) : c;
+      d.accounts.push(Object.assign({ hidden: false }, def, { code: code }));
+    });
+  }
+  // change an account's code everywhere. swap=true exchanges codes with the account already using `nw`
+  function checkCode(st, old, nw) {
+    const a = acct(st, old); if (!a) return 'ไม่พบบัญชี';
+    if (!/^[1-5]\d{3,5}$/.test(nw)) return 'เลขที่บัญชีต้องเป็นตัวเลข 4–6 หลัก';
+    if (nw[0] !== String(a.g)) return 'เลขที่ต้องขึ้นต้นด้วย ' + a.g + ' (' + GROUPS[a.g - 1].name + ')';
+    if (nw === '3190') return 'เลขนี้สงวนไว้ใช้ในงบทดลอง';
+    const b = acct(st, nw);
+    if (b && b.code !== old && b.sys) return 'เลขนี้เป็นของบัญชีระบบ "' + b.name + '"';
+    return null;
+  }
+  function recode(st, old, nw, swap) {
+    if (old === nw) return;
+    const err = checkCode(st, old, nw); if (err) throw new Error(err);
+    if (acct(st, old).sys) throw new Error('บัญชีระบบเปลี่ยนเลขที่ไม่ได้');
+    const other = acct(st, nw);
+    if (other && !swap) throw new Error('เลขนี้มีบัญชี "' + other.name + '" ใช้อยู่');
+    const map = {}; map[old] = nw; if (other) map[nw] = old;
+    const f = (c) => (c != null && map[c] != null ? map[c] : c);
+    st.accounts.forEach((a) => { a.code = f(a.code); });
+    st.txns.forEach((t) => {
+      t.lines.forEach((l) => { l.a = f(l.a); });
+      const fm = t.form; if (!fm) return;
+      ['cat', 'acc', 'from', 'to', 'debt'].forEach((k) => { if (fm[k] != null) fm[k] = f(fm[k]); });
+      if (fm.splits) fm.splits.forEach((x) => { x.cat = f(x.cat); });
+      if (fm.bal) { const nb = {}; Object.keys(fm.bal).forEach((k) => { nb[f(k)] = fm.bal[k]; }); t.form.bal = nb; }
+    });
+    Object.keys(st.learn || {}).forEach((k) => { const x = st.learn[k]; x.cat = f(x.cat); x.acc = f(x.acc); });
+    const last = (st.settings || {}).last || {};
+    Object.keys(last).forEach((k) => { const x = last[k] || {}; ['cat', 'acc', 'from', 'to'].forEach((q) => { if (x[q] != null) x[q] = f(x[q]); }); });
+  }
+  // worksheet-style trial balance: opening, period Dr/Cr, closing (amounts dr-positive)
+  function trialSheet(st, from, to) {
+    const prev = from ? addDays(from, -1) : null, rows = [];
+    const T = { obDr: 0, obCr: 0, dr: 0, cr: 0, cbDr: 0, cbCr: 0 };
+    const mov = {};
+    live(st).forEach((t) => { if (inRange(t.date, from, to)) t.lines.forEach((l) => { const x = mov[l.a] || (mov[l.a] = { dr: 0, cr: 0 }); x.dr += l.dr; x.cr += l.cr; }); });
+    const push = (r) => {
+      r.cb = r.ob + r.dr - r.cr;
+      if (!r.ob && !r.dr && !r.cr) return;
+      if (r.ob > 0) T.obDr += r.ob; else T.obCr -= r.ob;
+      if (r.cb > 0) T.cbDr += r.cb; else T.cbCr -= r.cb;
+      T.dr += r.dr; T.cr += r.cr; rows.push(r);
+    };
+    let re = 0;
+    if (prev) st.accounts.forEach((a) => { if (a.g >= 4) re += rawBal(st, a.code, null, prev); });
+    st.accounts.slice().sort((a, b) => a.code.localeCompare(b.code)).forEach((a) => {
+      if (a.g >= 4 && re && !rows.some((r) => r.code === '3190')) push({ code: '3190', name: re > 0 ? 'ค่าใช้จ่ายสูงกว่ารายได้สะสม' : 'รายได้สูงกว่าค่าใช้จ่ายสะสม', g: 3, ob: re, dr: 0, cr: 0 });
+      const mv = mov[a.code] || { dr: 0, cr: 0 };
+      push({ code: a.code, name: a.name, g: a.g, ob: a.g <= 3 && prev ? rawBal(st, a.code, null, prev) : 0, dr: mv.dr, cr: mv.cr });
+    });
+    T.ok = T.obDr === T.obCr && T.dr === T.cr && T.cbDr === T.cbCr;
+    return { rows: rows, t: T };
   }
 
   // ---------- utils ----------
@@ -484,7 +626,7 @@
   const api = {
     toSatang, fmt, today, iso, addDays, monthStart, monthEnd, shiftMonth, thDate, thMonth, TH_M,
     GROUPS, DEFAULT_ACCOUNTS, TAX_TYPES, rulesFor, newState, acct, accName, groupOf, nextCode,
-    PREFIX, voucherKey, buildLines, isBalanced, txnTotal, saveTxn, voidTxn, setOpening, openingOf,
+    trialSheet, migrate, checkCode, recode, DEBT_TYPES, debts, debtSplit, debtPayForm, saveDebt, payoff, obInfo, PREFIX, voucherKey, buildLines, isBalanced, txnTotal, saveTxn, voidTxn, setOpening, openingOf,
     live, balance, rawBal, journal, ledger, trialBalance, balanceSheet, periodTotals, expenseByCat, flow,
     computeTax, bracketTax, withholdingPlan, suggest, guess, findDuplicate, exportData, importData, clone, validateForm
   };

@@ -74,7 +74,7 @@
       if (!cat) { bad(`ไม่พบหมวด "${g('cat') || ''}" ในผังบัญชี`); continue; }
       if (!acc) { bad(`ไม่พบบัญชี "${g('acc') || ''}" ในผังบัญชี`); continue; }
       if (kind === 'exp') {
-        if (cat.g !== 5) { bad(`"${cat.name}" ไม่ใช่หมวดรายจ่าย`); continue; }
+        if (cat.g !== 5 && !(cat.g === 2 && cat.debt)) { bad(`"${cat.name}" ไม่ใช่หมวดรายจ่าย`); continue; }
         if (![1, 2].includes(acc.g) || acc.sys) { bad(`"${acc.name}" ใช้จ่ายเงินไม่ได้`); continue; }
         raw.push({ rowNo, kind, date, name, cat: cat.code, acc: acc.code, amount: CF.toSatang(amount), group: g('group') == null ? '' : String(g('group')).trim() });
       } else {

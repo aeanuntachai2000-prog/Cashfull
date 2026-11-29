@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.4.4';
+  const VERSION = '1.5.0';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -38,7 +38,7 @@
   let ST = null;            // persisted data
   const today = C.today();
   const U = {               // UI state (not persisted)
-    screen: 'home', prev: 'home', accTab: 'journal', month: today.slice(0, 7), hide: false,
+    screen: 'home', prev: 'home', accTab: (function () { try { return localStorage.getItem('cf.accTab') || 'journal'; } catch (_) { return 'journal'; } })(), planM: 'rate', month: today.slice(0, 7), hide: false,
     rg: '7', ct: 'bar', from: today.slice(0, 7) + '-01', to: today, ledgerAcc: '1101', bsDate: today,
     listFrom: today.slice(0, 7) + '-01', listTo: today, listCat: '',
     taxYear: Number(today.slice(0, 4)), taxProject: true,
@@ -129,6 +129,7 @@
       } else CFOrbit.unmount();
     }
     if (U.screen === 'entry') entryRefresh();
+    const ch = $('#accChips .on'); if (ch) { const c = ch.parentNode; c.scrollLeft = ch.offsetLeft - (c.clientWidth - ch.offsetWidth) / 2; }
   }
   function go(s) {
     if (s !== 'entry') E = null;
@@ -450,7 +451,7 @@
 
   // ----- accounts -----
   SCREENS.acc = function () {
-    const tabs = [['journal', 'สมุด<br>รายวัน'], ['ledger', 'แยก<br>ประเภท'], ['trial', 'งบ<br>ทดลอง'], ['bs', 'งบดุล'], ['tax', 'ภาษี']]
+    const tabs = [['journal', 'สมุดรายวัน'], ['ledger', 'แยกประเภท'], ['trial', 'งบทดลอง'], ['bs', 'งบดุล'], ['debt', 'หนี้'], ['tax', 'ภาษี']]
       .map(([k, t]) => `<button class="${U.accTab === k ? 'on' : ''}" data-act="accTab" data-k="${k}">${t}</button>`).join('');
     const range = `<div class="grid2">${field('ตั้งแต่วันที่', dateIn('from', U.from))}${field('ถึงวันที่', dateIn('to', U.to))}</div>`;
     let body = '';
@@ -459,7 +460,8 @@
     if (U.accTab === 'trial') body = range + trialView();
     if (U.accTab === 'bs') body = bsView();
     if (U.accTab === 'tax') body = taxView();
-    return `<div class="page"><div class="h1">บัญชี</div><div class="seg tall" style="grid-template-columns:repeat(5,minmax(0,1fr))">${tabs}</div>${body}</div>`;
+    if (U.accTab === 'debt') body = debtView();
+    return `<div class="page"><div class="h1">บัญชี</div><div class="chips" id="accChips">${tabs}</div>${body}</div>`;
   };
   function journalView() {
     const list = C.journal(ST, U.from, U.to);
@@ -485,13 +487,23 @@
         <div>ยอดยกไป<div class="n" style="font-size:14px;font-weight:600;color:var(--text)">${m(lg.closing, { dec: 2 })}</div></div></div></div>`;
   }
   function trialView() {
-    const tb = C.trialBalance(ST, U.from, U.to);
-    if (!tb.rows.length) return '<div class="card empty">ยังไม่มีข้อมูล</div>';
-    return `<div class="card flush"><div class="trow head"><span style="flex:1">บัญชี</span><span class="c">เดบิต</span><span class="c">เครดิต</span></div>
-      ${tb.rows.map((r) => `<div class="trow"><span style="flex:1;min-width:0">${esc(r.name)}</span><span class="c n">${r.dr ? m(r.dr) : ''}</span><span class="c n">${r.cr ? m(r.cr) : ''}</span></div>`).join('')}
-      <div class="trow total"><span style="flex:1">รวม</span><span class="c n">${m(tb.dr)}</span><span class="c n">${m(tb.cr)}</span></div>
-      <div class="${tb.ok ? 'ok' : 'bad'}" style="margin-bottom:10px">${tb.ok ? '✓ สมดุล เดบิตเท่ากับเครดิต' : '✗ ไม่สมดุล'}</div></div>
-      <div class="xs muted">สินทรัพย์ หนี้สิน ทุน: ยอดสะสมถึงวันที่สิ้นสุด · รายได้ ค่าใช้จ่าย: เฉพาะช่วงที่เลือก</div>`;
+    const ts = C.trialSheet(ST, U.from, U.to), T = ts.t;
+    if (!ts.rows.length) return '<div class="card empty">ยังไม่มีข้อมูล</div>';
+    const bal = (v) => v ? `${m(Math.abs(v))}<i>${v > 0 ? 'Dr' : 'Cr'}</i>` : '<span class="dim">-</span>';
+    const amt = (v) => v ? m(v) : '<span class="dim">-</span>';
+    const gName = { 1: 'สินทรัพย์', 2: 'หนี้สิน', 3: 'ส่วนของเจ้าของ', 4: 'รายได้', 5: 'ค่าใช้จ่าย' };
+    let lastG = 0;
+    const rows = ts.rows.map((r) => {
+      const h = r.g !== lastG ? `<div class="tsg g${r.g}">${gName[r.g]}</div>` : ''; lastG = r.g;
+      return `${h}<div class="tsr"><div class="tsn">${esc(r.name)}</div><div class="tsv n"><span>${bal(r.ob)}</span><span>${amt(r.dr)}</span><span>${amt(r.cr)}</span><span>${bal(r.cb)}</span></div></div>`;
+    }).join('');
+    const chk = (k, a, b) => `<div class="kv"><span>${k}</span><span class="n">${m(a)} / ${m(b)} <b class="${a === b ? 'pos' : 'neg'}">${a === b ? '✓' : '✗'}</b></span></div>`;
+    return `<div class="card flush ts"><div class="tsv tsh"><span>ยกมา</span><span>เดบิต</span><span>เครดิต</span><span>ยกไป</span></div>${rows}
+      <div class="tsr tst"><div class="tsn">รวม</div><div class="tsv n"><span>${m(T.obDr)}<i>Dr</i><br>${m(T.obCr)}<i>Cr</i></span><span>${m(T.dr)}</span><span>${m(T.cr)}</span><span>${m(T.cbDr)}<i>Dr</i><br>${m(T.cbCr)}<i>Cr</i></span></div></div></div>
+      <div class="card col" style="gap:0">
+        <div class="small" style="font-weight:600;margin-bottom:2px">ตรวจสมดุล (เดบิต / เครดิต)</div>
+        ${chk('ยอดยกมา', T.obDr, T.obCr)}${chk('ระหว่างงวด', T.dr, T.cr)}${chk('ยอดยกไป', T.cbDr, T.cbCr)}</div>
+      <div class="xs muted" style="line-height:1.5">ยกมา = ยอด ณ วันก่อนวันเริ่มต้น · รายได้และค่าใช้จ่ายของงวดก่อนรวมเป็นยอดสะสมไว้ในส่วนของเจ้าของ</div>`;
   }
   function bsView() {
     const b = C.balanceSheet(ST, U.bsDate);
@@ -510,6 +522,134 @@
         <div class="kv b"><span>รวมหนี้สินและส่วนของเจ้าของ</span><span class="n">${m(b.tl + b.te)}</span></div></div>
       <div class="${b.ok ? 'ok' : 'bad'} row sb" style="padding:10px 14px"><span>ทรัพย์สินสุทธิ</span><span class="n" style="font-weight:600">${m(b.net)}</span></div>`;
   }
+
+  // ----- debts -----
+  function dueInfo(d) {
+    if (!d.due) return { cls: 'muted', txt: '' };
+    const ym = today.slice(0, 7), endD = Number(C.monthEnd(ym).slice(8));
+    const dueThis = ym + '-' + String(Math.min(d.due, endD)).padStart(2, '0');
+    const paid = C.live(ST).some((t) => t.kind !== 'ob' && t.date.slice(0, 7) === ym && t.lines.some((l) => l.a === d.code && l.dr > 0));
+    if (d.bal <= 0) return { cls: 'pos', txt: 'ปิดหนี้แล้ว', paid: true };
+    if (paid) { const nm = C.shiftMonth(ym, 1), e2 = Number(C.monthEnd(nm).slice(8)); return { cls: 'pos', txt: 'จ่ายแล้ว · งวดหน้า ' + C.thDate(nm + '-' + String(Math.min(d.due, e2)).padStart(2, '0')), paid: true }; }
+    if (d.since && d.since > dueThis) { const nm = C.shiftMonth(ym, 1), e2 = Number(C.monthEnd(nm).slice(8)); return { cls: 'muted', txt: 'งวดแรก ' + C.thDate(nm + '-' + String(Math.min(d.due, e2)).padStart(2, '0')) }; }
+    const days = Math.round((new Date(dueThis) - new Date(today)) / 864e5);
+    if (days < 0) return { cls: 'neg', txt: 'เลยกำหนด ' + (-days) + ' วัน', late: true };
+    if (days === 0) return { cls: 'warn', txt: 'ครบกำหนดวันนี้' };
+    if (days <= 5) return { cls: 'warn', txt: 'อีก ' + days + ' วัน (' + C.thDate(dueThis) + ')' };
+    return { cls: 'muted', txt: 'ครบ ' + C.thDate(dueThis) };
+  }
+  function debtView() {
+    const list = C.debts(ST, today);
+    if (!list.length) return `<div class="card col" style="gap:10px;text-align:center;padding:22px 16px">
+      <div style="font-size:15px;font-weight:600">ยังไม่มีหนี้ในระบบ</div>
+      <div class="small muted" style="line-height:1.6">เพิ่มสินเชื่อ หรือบัญชีจ่ายทีหลังอย่าง SPayLater เพื่อติดตามยอด วันครบกำหนด และวางแผนปลดหนี้</div>
+      <button class="btn primary" data-act="debtEdit">+ เพิ่มหนี้</button>
+      <button class="btn sm" data-act="debtSample">ใส่หนี้ตัวอย่าง (7 รายการจาก MyMoney)</button></div>`;
+    const tot = list.reduce((s, d) => s + Math.max(0, d.bal), 0);
+    const dueNow = list.reduce((s, d) => { const di = dueInfo(d); return s + (di.paid || di.txt.indexOf('งวดแรก') === 0 ? 0 : Math.min(Math.max(0, d.bal), d.min || 0)); }, 0);
+    const y = today.slice(0, 4), intY = C.balance(ST, '5180', y + '-01-01', today);
+    list.sort((a, b) => (b.rate || 0) - (a.rate || 0) || b.bal - a.bal);
+    const cards = list.map((d) => {
+      const di = dueInfo(d), use = d.limit ? Math.min(100, Math.max(0, d.bal / d.limit * 100)) : null;
+      return `<button class="card col debtc" data-act="debtOpen" data-k="${d.code}">
+        <div class="row sb"><span style="font-weight:600;font-size:15px">${esc(d.name)}</span><span class="n neg" style="font-weight:600;font-size:16px">${m(d.bal)}</span></div>
+        <div class="row sb xs"><span class="muted">${d.type === 'later' ? 'จ่ายทีหลัง' : 'สินเชื่อ'} · ดอกเบี้ย ${d.rate || 0}%</span><span class="muted">ขั้นต่ำ ${m(d.min || 0)}</span></div>
+        ${use != null ? `<div class="ubar"><i style="width:${use.toFixed(1)}%;background:${use > 85 ? 'var(--red)' : use > 60 ? '#E8A33C' : 'var(--green)'}"></i></div><div class="xs muted">ใช้วงเงิน ${use.toFixed(0)}% จาก ${m(d.limit)}</div>` : ''}
+        ${di.txt ? `<div class="xs dtag ${di.cls}">${di.txt}</div>` : ''}</button>`;
+    }).join('');
+    return `<div class="card col" style="gap:6px">
+        <div class="small muted">หนี้คงเหลือทั้งหมด</div><div class="big neg n">${m(tot)}</div>
+        <div class="grid2" style="margin-top:4px"><div><div class="xs muted">ต้องจ่ายเดือนนี้</div><div class="n" style="font-weight:600">${m(dueNow)}</div></div>
+        <div><div class="xs muted">ดอกเบี้ยจ่ายปี ${Number(y) + 543}</div><div class="n" style="font-weight:600;color:var(--amber-t)">${m(intY)}</div></div></div></div>
+      <div class="grid2"><button class="btn sm" data-act="debtEdit">+ เพิ่มหนี้</button><button class="btn sm primary" data-act="debtPlan">แผนปลดหนี้</button></div>
+      ${cards}`;
+  }
+  const bahtIn = (id, val, ph) => `<input class="input n" id="${id}" inputmode="decimal" placeholder="${ph || '0.00'}" value="${val != null && val !== '' ? (val / 100).toFixed(2).replace(/\.00$/, '') : ''}" ${id.startsWith('dp') ? 'data-in="dpCalc"' : ''}>`;
+  const sat = (id) => { const v = ($('#' + id) || {}).value; if (v == null || String(v).trim() === '') return null; const n = Number(String(v).replace(/[,\s]/g, '')); return isFinite(n) ? C.toSatang(n) : NaN; };
+  function debtOpen(code) {
+    const d = C.debts(ST, today).find((x) => x.code === code); if (!d) return;
+    const hist = C.ledger(ST, code, null, null);
+    const rows = hist.rows.slice(-8).reverse().map((r) => `<button class="kv" style="width:100%;border:0;background:none;color:inherit;text-align:left" data-act="detail" data-id="${r.id}"><span>${C.thDate(r.date)} · ${esc(r.name)}</span><span class="n ${r.delta > 0 ? 'neg' : 'pos'}">${r.delta > 0 ? '+' : '−'}${m(Math.abs(r.delta))}</span></button>`).join('');
+    sheet(`<div class="row sb"><h3 style="margin:0">${esc(d.name)}</h3><button class="btn sm" style="width:auto;padding:0 14px" data-act="debtEdit" data-k="${code}">แก้ไข</button></div>
+      <div class="card col" style="gap:2px;background:var(--bg)">
+        <div class="kv b"><span>ยอดหนี้คงเหลือ</span><span class="n neg">${m(d.bal)}</span></div>
+        <div class="kv"><span>แบบ</span><span>${C.DEBT_TYPES[d.type] || ''}</span></div>
+        <div class="kv"><span>ดอกเบี้ย</span><span>${d.rate || 0}% ต่อปี</span></div>
+        <div class="kv"><span>ครบกำหนด / ขั้นต่ำ</span><span>${d.due ? 'ทุกวันที่ ' + d.due : '-'} · ${m(d.min || 0)}</span></div>
+        ${d.limit ? `<div class="kv"><span>วงเงิน / ใช้ได้อีก</span><span class="n">${m(d.limit)} / ${m(Math.max(0, d.limit - d.bal))}</span></div>` : ''}</div>
+      <div class="grid2"><button class="btn primary" data-act="debtPay" data-k="${code}">ชำระหนี้</button>
+      ${d.type === 'later' ? `<button class="btn" data-act="debtSpend" data-k="${code}">ซื้อของ (จ่ายทีหลัง)</button>` : `<button class="btn" data-act="debtDraw" data-k="${code}">กดเงินเพิ่ม</button>`}</div>
+      <div class="small muted" style="margin-top:4px">ความเคลื่อนไหวล่าสุด</div>
+      <div class="col" style="gap:0">${rows || '<div class="small muted">ยังไม่มีรายการ</div>'}</div>`);
+  }
+  function debtEdit(code) {
+    const a = code ? C.acct(ST, code) : null, d = (a && a.debt) || { type: 'loan', rate: '', due: '', min: '', limit: '' };
+    const ob = C.obInfo(ST), start = a ? ob.bal[a.code] : null;
+    sheet(`<h3>${a ? 'แก้ไขหนี้' : 'เพิ่มหนี้'}</h3>
+      ${field('ชื่อ', `<input class="input" id="dName" value="${a ? esc(a.name) : ''}" placeholder="เช่น Firstchoice, SPayLater">`)}
+      <div class="seg" style="grid-template-columns:1fr 1fr" id="dType">${['loan', 'later'].map((k) => `<button class="${d.type === k ? 'on' : ''}" data-act="dType" data-k="${k}">${k === 'loan' ? 'สินเชื่อเงินสด' : 'จ่ายทีหลัง / บัตร'}</button>`).join('')}</div>
+      <div class="grid2">${field('ดอกเบี้ย %/ปี', `<input class="input n" id="dRate" inputmode="decimal" value="${d.rate || ''}" placeholder="25">`)}${field('ครบกำหนดทุกวันที่', `<input class="input n" id="dDue" inputmode="numeric" value="${d.due || ''}" placeholder="1–31">`)}
+      ${field('ยอดขั้นต่ำ/เดือน', bahtIn('dMin', d.min))}${field('วงเงิน (ถ้ามี)', bahtIn('dLimit', d.limit))}</div>
+      ${field('ยอดหนี้ ณ ' + C.thDate(ob.date) + ' (วันยอดยกมา)', bahtIn('dStart', start))}
+      <div class="xs muted" style="line-height:1.5">ยอดนี้จะลงเป็นยอดยกมาของหนี้ รายการกดเงินหรือชำระหลังจากนั้นให้บันทึกผ่านปุ่มในหน้าหนี้</div>
+      <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn primary" data-act="debtSave" data-k="${code || ''}">บันทึก</button></div>`);
+    U.dType = d.type;
+  }
+  function debtPaySheet(code, t) {
+    const f = t ? t.form : null, d = C.acct(ST, code);
+    const amt = f ? f.amount : (d.debt.min || null);
+    sheet(`<h3>ชำระ ${esc(d.name)}</h3>
+      <div class="grid2">${field('วันที่', `<input type="date" class="input" id="dpDate" data-in="dpCalc" value="${f ? f.date : today}">`)}
+      ${field('จ่ายจาก', `<select class="select" id="dpAcc">${opts(cashAccts(), f ? f.acc : lastAcc('exp', 'acc', '1102'))}</select>`)}</div>
+      <div class="grid2">${field('ยอดที่จ่าย', bahtIn('dpAmt', amt))}${field('ยอดหนี้หลังจ่าย', bahtIn('dpAfter', f ? f.after : null, 'ดูจากแอปเจ้าหนี้'))}</div>
+      <div class="card col" style="gap:2px;background:var(--bg)" id="dpOut"></div>
+      <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn primary" data-act="debtPaySave" data-k="${code}" data-id="${t ? t.id : ''}">บันทึก</button></div>`);
+    U.dpCode = code; U.dpId = t ? t.id : null; dpCalc();
+  }
+  function dpCalc() {
+    const out = $('#dpOut'); if (!out) return;
+    const amount = sat('dpAmt'), after = sat('dpAfter'), date = $('#dpDate').value;
+    if (!(amount > 0) || !date) { out.innerHTML = '<div class="small muted">ใส่ยอดที่จ่าย</div>'; return; }
+    const r = C.debtSplit(ST, { date, debt: U.dpCode, amount, after }, U.dpId);
+    if (r.err) { out.innerHTML = `<div class="kv"><span>ยอดก่อนจ่าย</span><span class="n">${m(r.before)}</span></div><div class="small neg">${r.err}</div>`; return; }
+    out.innerHTML = `<div class="kv"><span>ยอดก่อนจ่าย</span><span class="n">${m(r.before)}</span></div>
+      <div class="kv"><span>ตัดเงินต้น</span><span class="n pos">${m(r.principal)}</span></div>
+      <div class="kv"><span>ดอกเบี้ย${r.est ? ' (ประมาณ)' : ''}</span><span class="n" style="color:var(--amber-t)">${m(r.interest)}</span></div>
+      <div class="kv b"><span>คงเหลือหลังจ่าย</span><span class="n neg">${m(r.before - r.principal)}</span></div>
+      ${r.est ? '<div class="xs muted" style="line-height:1.5">ใส่ยอดหนี้หลังจ่ายจากแอปเจ้าหนี้ ดอกเบี้ยจะตรงเป๊ะ</div>' : ''}`;
+  }
+  function debtDrawSheet(code) {
+    const d = C.acct(ST, code);
+    sheet(`<h3>กดเงิน ${esc(d.name)}</h3>
+      <div class="grid2">${field('วันที่', `<input type="date" class="input" id="ddDate" value="${today}">`)}${field('เงินเข้าบัญชี', `<select class="select" id="ddAcc">${opts(cashAccts(), lastAcc('inc', 'acc', '1102'))}</select>`)}</div>
+      ${field('จำนวนเงินที่ได้รับ', bahtIn('ddAmt', null))}
+      <div class="xs muted" style="line-height:1.5">ไม่นับเป็นรายรับ เงินเข้าบัญชีและหนี้เพิ่มขึ้นเท่ากัน</div>
+      <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn primary" data-act="debtDrawSave" data-k="${code}">บันทึก</button></div>`);
+  }
+  function debtPlanSheet() {
+    const list = C.debts(ST, today).filter((d) => d.bal > 0);
+    const minSum = list.reduce((s, d) => s + Math.min(d.bal, d.min || 0), 0);
+    if (U.planAmt == null) U.planAmt = minSum;
+    const run = (mt) => C.payoff(list, U.planAmt, mt);
+    const a = run(U.planM), b = run(U.planM === 'rate' ? 'small' : 'rate');
+    const when = (n) => { const ym = C.shiftMonth(today.slice(0, 7), n - 1); return C.thMonth(ym); };
+    const body = !a.months ? `<div class="bad" style="padding:10px 14px;line-height:1.5;text-align:left">ยอดนี้ไม่พอจ่ายดอกเบี้ย หนี้จะไม่หมด ลองเพิ่มยอดต่อเดือน</div>` : `
+      <div class="card col" style="gap:2px;background:var(--bg)">
+        <div class="kv b" style="font-size:15px"><span>หมดหนี้</span><span>${when(a.months)}</span></div>
+        <div class="kv"><span>ใช้เวลา</span><span>${Math.floor(a.months / 12) ? Math.floor(a.months / 12) + ' ปี ' : ''}${a.months % 12 ? (a.months % 12) + ' เดือน' : ''}</span></div>
+        <div class="kv"><span>ดอกเบี้ยรวม</span><span class="n" style="color:var(--amber-t)">${m(a.interest)}</span></div>
+        ${b.months ? `<div class="xs muted" style="line-height:1.5">${U.planM === 'rate' ? 'ถ้าปิดก้อนเล็กก่อน' : 'ถ้าโปะดอกสูงก่อน'} ดอกเบี้ย ${m(b.interest)} · หมด ${when(b.months)}</div>` : ''}</div>
+      ${a.first ? `<div class="ok" style="padding:10px 14px;line-height:1.5;text-align:left">เดือนนี้ จ่ายขั้นต่ำทุกตัว แล้วเอาเงินที่เหลือ <b>${m(Math.max(0, U.planAmt - minSum))}</b> โปะ <b>${esc(a.first)}</b></div>` : ''}
+      <div class="small muted">ลำดับที่หมด</div>
+      ${a.order.map((d, i) => `<div class="kv"><span>${i + 1}. ${esc(d.name)}</span><span>${when(d.done)}</span></div>`).join('')}`;
+    sheet(`<h3>แผนปลดหนี้</h3>
+      ${field('จ่ายหนี้ได้เดือนละ (ขั้นต่ำรวม ' + m(minSum) + ')', `<input class="input n" id="plAmt" inputmode="decimal" data-in="plAmt" value="${(U.planAmt / 100).toFixed(0)}">`)}
+      <div class="seg" style="grid-template-columns:1fr 1fr">${[['rate', 'โปะดอกสูงก่อน'], ['small', 'ปิดก้อนเล็กก่อน']].map(([k, t]) => `<button class="${U.planM === k ? 'on' : ''}" data-act="planM" data-k="${k}">${t}</button>`).join('')}</div>
+      ${body}`);
+  }
+  const SAMPLE_DEBTS = [
+    ['Easy cash', 'loan', 25, 1, 9330.6, 59943, 0], ['SPayLater', 'later', 25, 5, 4082.57, 10332.3, 0], ['SPayLater Xtra', 'loan', 25, 5, 1066.61, 5122.81, 0],
+    ['Firstchoice', 'loan', 25, 1, 1619, 32529.79, 0], ['Promise', 'loan', 25, 4, 698, 23640, 0], ['Umay+', 'loan', 33, 4, 795.76, 24858.5, 0], ['LINE BK', 'loan', 33, 1, 3028, 8000, 0]];
   function taxView() {
     const yNow = Number(today.slice(0, 4));
     const years = []; for (let y = yNow; y >= yNow - 3; y--) years.push(y);
@@ -579,7 +719,7 @@
           <button class="btn primary" data-act="saveOpening">บันทึกยอดยกมา</button></div>` : ''}
       </div>
       <div class="card" style="padding:0 14px">
-        <button class="acc-h ${U.open.coa ? 'open' : ''}" data-act="toggleOpen" data-k="coa" aria-expanded="${U.open.coa}"><span><span style="display:block;font-size:15px;font-weight:500">ผังบัญชี</span><span class="xs muted">5 หมวด · แตะหมวดเพื่อเพิ่ม แก้ ซ่อนบัญชี</span></span>${CHEV}</button>
+        <button class="acc-h ${U.open.coa ? 'open' : ''}" data-act="toggleOpen" data-k="coa" aria-expanded="${U.open.coa}"><span><span style="display:block;font-size:15px;font-weight:500">ผังบัญชี</span><span class="xs muted">5 หมวด · เพิ่ม แก้ชื่อ เลขที่ ซ่อนบัญชี</span></span>${CHEV}</button>
         ${U.open.coa ? `<div style="padding-bottom:6px">${C.GROUPS.map((g) => `<button class="list-row" data-act="coaGroup" data-g="${g.g}"><span class="gbadge g${g.g}">${g.g}</span><span style="flex:1"><span style="display:block;font-size:14px">${g.name}</span><span class="xs muted">${ST.accounts.filter((a) => a.g === g.g && !a.hidden).length} บัญชี</span></span><span class="dim">›</span></button>`).join('')}</div>` : ''}
       </div>
       <div class="card flush">
@@ -621,7 +761,8 @@
     const used = code ? ST.txns.some((t) => t.lines.some((l) => l.a === code)) : false;
     const taxSel = a.g === 4 ? field('ประเภทเงินได้ (มาตรา 40)', `<select class="select" id="accTax">${C.TAX_TYPES.map((t) => `<option value="${t}"${a.tax === t ? ' selected' : ''}>${t === 'none' ? 'ไม่นับเป็นเงินได้ (เช่น เงินยืมคืน)' : t + ' ' + ({ '40(1)': 'เงินเดือน ค่าจ้าง', '40(2)': 'ค่าจ้างทำของ ฟรีแลนซ์ ค่านายหน้า', '40(3)': 'ค่าลิขสิทธิ์', '40(4)': 'ดอกเบี้ย เงินปันผล', '40(5)': 'ค่าเช่าทรัพย์สิน', '40(6)': 'วิชาชีพอิสระ', '40(7)': 'รับเหมา', '40(8)': 'ธุรกิจ ค้าขาย อื่น ๆ' }[t])}</option>`).join('')}</select>`) : '';
     sheet(`<h3>${code ? 'แก้ไขบัญชี' : 'เพิ่มบัญชี'} <span class="mono small muted">${a.code}</span></h3>
-      ${field('ชื่อบัญชี', `<input class="input" id="accName" value="${esc(a.name)}" placeholder="ชื่อบัญชี">`)}
+      <div class="row" style="gap:10px;align-items:flex-end"><div style="width:96px;flex:none">${field('เลขที่', `<input class="input n mono" id="accCode" inputmode="numeric" maxlength="6" value="${a.code}">`)}</div><div style="flex:1">${field('ชื่อบัญชี', `<input class="input" id="accName" value="${esc(a.name)}" placeholder="ชื่อบัญชี">`)}</div></div>
+      <div class="xs muted" style="line-height:1.5;margin-top:-4px">ขึ้นต้นด้วย ${a.g} · 4–6 หลัก เช่น 51041 จะเรียงต่อจาก 5104 · ถ้าเลขซ้ำจะสลับเลขกันได้</div>
       ${taxSel}
       ${code ? `<button class="btn row sb" data-act="accHide" data-code="${code}"><span>ซ่อนบัญชีนี้</span><span class="switch ${a.hidden ? 'on' : ''}"></span></button>
         ${used ? '<div class="xs muted">บัญชีนี้มีรายการแล้ว ลบไม่ได้ แต่ซ่อนได้ (ยอดเดิมยังอยู่ในรายงาน)</div>' : `<button class="btn danger" data-act="accDel" data-code="${code}">ลบบัญชี</button>`}` : ''}
@@ -787,12 +928,48 @@
     ct: (el) => { U.ct = el.dataset.k; render(); },
     goTax: () => { U.accTab = 'tax'; U.taxYear = Number(today.slice(0, 4)); go('acc'); },
     goOpening: () => { U.open.ob = true; go('set'); },
-    accTab: (el) => { U.accTab = el.dataset.k; render(); },
+    accTab: (el) => { U.accTab = el.dataset.k; try { localStorage.setItem('cf.accTab', U.accTab); } catch (_) {} render(); },
+    debtOpen: (el) => debtOpen(el.dataset.k),
+    debtEdit: (el) => debtEdit(el.dataset.k || null),
+    dType: (el) => { U.dType = el.dataset.k; document.querySelectorAll('#dType button').forEach((b) => b.classList.toggle('on', b === el)); },
+    debtSave: (el) => {
+      const name = $('#dName').value.trim(); if (!name) { toast('ใส่ชื่อหนี้'); return; }
+      const meta = { since: (C.acct(ST, el.dataset.k || '') || { debt: {} }).debt.since || today, type: U.dType || 'loan', rate: Number($('#dRate').value) || 0, due: Math.min(31, Math.max(0, parseInt($('#dDue').value, 10) || 0)), min: sat('dMin') || 0, limit: sat('dLimit') || 0 };
+      const start = sat('dStart'); if ([meta.min, meta.limit, start].some((v) => Number.isNaN(v))) { toast('ตัวเลขไม่ถูกต้อง'); return; }
+      const code = el.dataset.k || null, a = code && C.acct(ST, code);
+      if (!a && ST.accounts.some((x) => x.name === name && x.g !== 2)) { toast('ชื่อนี้ซ้ำกับบัญชีอื่น'); return; }
+      const ex = !a && ST.accounts.find((x) => x.name === name && x.g === 2);
+      C.saveDebt(ST, a ? code : ex ? ex.code : null, name, meta, start || 0);
+      persist(); closeSheet(); toast(a ? 'แก้ไขแล้ว' : 'เพิ่มหนี้แล้ว'); render();
+    },
+    debtSample: () => {
+      SAMPLE_DEBTS.forEach(([n, t, r, due, min, bal]) => { const ex = ST.accounts.find((x) => x.name.toLowerCase() === n.toLowerCase() && x.g === 2); C.saveDebt(ST, ex ? ex.code : null, n, { since: today, type: t, rate: r, due: due, min: C.toSatang(min), limit: 0 }, C.toSatang(bal)); });
+      persist(); toast('ใส่หนี้ตัวอย่างแล้ว'); render();
+    },
+    debtPay: (el) => debtPaySheet(el.dataset.k),
+    debtPaySave: (el) => {
+      const amount = sat('dpAmt'), after = sat('dpAfter'), date = $('#dpDate').value, acc = $('#dpAcc').value, id = el.dataset.id || null;
+      if (!(amount > 0)) { toast('ใส่ยอดที่จ่าย'); return; }
+      try {
+        const f = C.debtPayForm(ST, { date, debt: el.dataset.k, acc, amount, after }, id);
+        const t = C.saveTxn(ST, 'exp', f, id); U.justSaved = true; persist(); closeSheet(); okPop('ชำระหนี้แล้ว', t.no); render();
+      } catch (e) { toast(e.message); }
+    },
+    debtDraw: (el) => debtDrawSheet(el.dataset.k),
+    debtDrawSave: (el) => {
+      const amount = sat('ddAmt'); if (!(amount > 0)) { toast('ใส่จำนวนเงิน'); return; }
+      try { const t = C.saveTxn(ST, 'tr', { date: $('#ddDate').value, name: 'กดเงิน ' + C.accName(ST, el.dataset.k), from: el.dataset.k, to: $('#ddAcc').value, amount }); persist(); closeSheet(); okPop('บันทึกกดเงินแล้ว', t.no); render(); }
+      catch (e) { toast(e.message); }
+    },
+    debtSpend: (el) => { closeSheet(); newEntry('exp'); E.acc = el.dataset.k; E.touchedAcc = true; U.prev = U.screen; U.screen = 'entry'; render(); },
+    debtPlan: () => { U.planAmt = null; debtPlanSheet(); },
+    planM: (el) => { U.planM = el.dataset.k; debtPlanSheet(); },
     detail: (el) => detail(el.dataset.id),
     closeSheet: closeSheet,
     editTx: (el) => {
       const t = ST.txns.find((x) => x.id === el.dataset.id); closeSheet();
       if (t.kind === 'ob') { U.open.ob = true; go('set'); return; }
+      if (t.form && t.form.debt) { debtPaySheet(t.form.debt, t); return; }
       loadEntry(t); U.prev = U.screen; U.screen = 'entry'; render(); $('#view').scrollTop = 0;
     },
     delTx: (el) => {
@@ -849,8 +1026,22 @@
     accSave: (el) => {
       const name = ($('#accName').value || '').trim(); if (!name) { toast('กรุณาใส่ชื่อบัญชี'); return; }
       const code = el.dataset.code, g = Number(el.dataset.g), tax = $('#accTax') ? $('#accTax').value : undefined;
-      if (code) { const a = C.acct(ST, code); a.name = name; if (tax) a.tax = tax; }
-      else ST.accounts.push({ code: el.dataset.new, name: name, g: g, tax: tax, hidden: false });
+      const nw = ($('#accCode').value || '').trim();
+      if (code) {
+        if (nw !== code) {
+          const err = C.checkCode(ST, code, nw); if (err) { toast(err); return; }
+          const other = C.acct(ST, nw);
+          if (other && el.dataset.swap !== nw) { el.dataset.swap = nw; el.textContent = `สลับเลขกับ "${other.name}" · แตะอีกครั้ง`; return; }
+          C.recode(ST, code, nw, !!other);
+          if (U.ledgerAcc === code) U.ledgerAcc = nw; else if (other && U.ledgerAcc === nw) U.ledgerAcc = code;
+        }
+        const a = C.acct(ST, nw); a.name = name; if (tax) a.tax = tax;
+      } else {
+        const tmp = { code: '__new', name: name, g: g, tax: tax, hidden: false }; ST.accounts.push(tmp);
+        const err = C.checkCode(ST, '__new', nw) || (C.acct(ST, nw) ? 'เลขนี้มีบัญชี "' + C.acct(ST, nw).name + '" ใช้อยู่' : null);
+        if (err) { ST.accounts.pop(); toast(err); return; }
+        tmp.code = nw;
+      }
       persist(); coaSheet(g); toast('บันทึกแล้ว');
     },
     accHide: (el) => { const a = C.acct(ST, el.dataset.code); a.hidden = !a.hidden; persist(); coaSheet(a.g); },
@@ -907,9 +1098,11 @@
     eWht: (v) => { E.wht = v; entryRefresh(); }, eSs: (v) => { E.ss = v; entryRefresh(); },
     splitCat: (v, el) => { E.splits[Number(el.dataset.i)].cat = v; entryRefresh(); },
     splitAmt: (v, el) => { E.splits[Number(el.dataset.i)].amt = v.replace(/[^0-9.]/g, ''); entryRefresh(); },
-    obDate: () => {}
+    obDate: () => {},
+    dpCalc: () => dpCalc(),
+    plAmt: (v) => { const n = Number(String(v).replace(/[,\s]/g, '')); if (isFinite(n) && n >= 0) { U.planAmt = Math.round(n * 100); const y = $('#sheet .sheet').scrollTop; debtPlanSheet(); $('#sheet .sheet').scrollTop = y; } }
   };
-  const LIVE = { eName: 1, eWht: 1, eSs: 1, splitAmt: 1 }; // handled on 'input'
+  const LIVE = { eName: 1, eWht: 1, eSs: 1, splitAmt: 1, dpCalc: 1 }; // handled on 'input'
   document.addEventListener('input', (e) => { const el = e.target.closest('[data-in]'); if (el && LIVE[el.dataset.in]) I[el.dataset.in](el.value, el, e); });
   document.addEventListener('change', (e) => {
     const el = e.target.closest('[data-in]');
@@ -968,7 +1161,7 @@
     view.addEventListener('click', (e) => { if (Date.now() - swallow < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
     const page = () => view.firstElementChild;
     view.addEventListener('pointerdown', (e) => {
-      if (ORDER.indexOf(U.screen) < 0 || !$('#sheet').hidden || e.target.closest('input,select,textarea,.splitbox')) { x0 = null; return; }
+      if (ORDER.indexOf(U.screen) < 0 || !$('#sheet').hidden || e.target.closest('input,select,textarea,.splitbox,.chips')) { x0 = null; return; }
       x0 = e.clientX; y0 = e.clientY; dx = 0; lock = null; t0 = Date.now();
     });
     view.addEventListener('pointermove', (e) => {

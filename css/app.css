@@ -225,3 +225,22 @@ input,select{-webkit-appearance:none;appearance:none}
 @keyframes popIn{from{opacity:0;transform:scale(.7)}}
 @keyframes popOut{to{opacity:0;transform:scale(.9)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}.splash{animation:spOut .2s 1s both!important}#app.booting .view,#app.booting .tabbar,#app.booting .plus{transform:none;filter:none}}
+
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:2px 16px;scroll-behavior:smooth;touch-action:pan-x}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;height:34px;padding:0 15px;border-radius:17px;border:1px solid var(--border);background:rgba(24,27,36,.6);color:var(--muted);font-size:13px;transition:transform .12s,background-color .15s,color .15s}
+.chips button.on{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:600}
+.chips button:active{transform:scale(.94)}
+.big{font-size:26px;font-weight:700;letter-spacing:-.3px}
+.debtc{gap:5px;border:1px solid rgba(255,255,255,.04);text-align:left;width:100%;color:inherit}
+.ubar{height:5px;border-radius:3px;background:var(--track);overflow:hidden;margin-top:3px}.ubar i{display:block;height:100%;border-radius:3px}
+.dtag{align-self:flex-start;border-radius:6px;padding:2px 8px;background:var(--track)}
+.dtag.pos{background:var(--green-bg)}.dtag.neg{background:var(--red-bg)}.dtag.warn{background:#3A2A18;color:var(--amber-t)}
+.ts{padding:0 0 4px}
+.tsv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:11px;text-align:right}
+.tsv i{font-style:normal;font-size:9px;color:var(--muted);margin-left:2px}
+.tsh{position:sticky;top:0;padding:9px 12px 7px;color:var(--muted);border-bottom:1px solid var(--line);background:var(--card-solid);border-radius:14px 14px 0 0;z-index:1}
+.tsr{padding:6px 12px;border-bottom:1px solid rgba(255,255,255,.04)}
+.tsn{font-size:12.5px;margin-bottom:1px}
+.tsg{font-size:11px;font-weight:600;padding:7px 12px 3px;background:transparent!important}
+.tst{border-bottom:0;background:rgba(255,255,255,.03)}.tst .tsn{font-weight:600}.tst .tsv{font-weight:600;line-height:1.5}
