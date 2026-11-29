@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.5.3';
+  const VERSION = '1.5.4';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -77,6 +77,49 @@
     $('#app').appendChild(el);
     setTimeout(() => el.classList.add('out'), RM ? 900 : 1050);
     setTimeout(() => el.remove(), RM ? 1100 : 1300);
+  }
+  // asteroid hit when paying a debt; closed=true -> full explosion
+  function debtPop(name, no, before, after) {
+    if (RM) { okPop(after <= 0 ? 'ปิดหนี้ ' + name + ' แล้ว' : 'ชำระหนี้แล้ว', no); return; }
+    const old = $('.dpop'); if (old) old.remove();
+    const closed = after <= 0, el = document.createElement('div'); el.className = 'dpop'; el.setAttribute('role', 'status');
+    el.innerHTML = `<canvas></canvas><div class="t">${closed ? 'ปิดหนี้ ' + esc(name) + ' แล้ว' : 'ชำระ ' + esc(name)}</div><div class="s">${closed ? 'หนี้ก้อนนี้หมดแล้ว' : 'เหลือ ' + C.fmt(after)}</div><div class="s mono">${esc(no)}</div>`;
+    $('#app').appendChild(el);
+    const cv = el.querySelector('canvas'), ctx = cv.getContext('2d'), dpr = window.devicePixelRatio || 1;
+    const W = el.clientWidth, H = el.clientHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.scale(dpr, dpr);
+    const cx = W / 2, cy = H / 2 - 40, R0 = 46, R1 = closed ? 0 : Math.max(18, R0 * Math.sqrt(after / Math.max(before, 1)));
+    const N = 12, shp = Array.from({ length: N }, (_, i) => 0.78 + 0.22 * (Math.sin(i * 2.7 + 1.3) * 0.5 + 0.5));
+    const rock = (x, y, r, rot) => {
+      const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, r * 0.1, x, y, r * 1.1);
+      g.addColorStop(0, '#BFB1A1'); g.addColorStop(0.6, '#6E6259'); g.addColorStop(1, '#2A2420'); ctx.fillStyle = g;
+      ctx.beginPath(); shp.forEach((k, i) => { const a = rot + i / N * 6.283; ctx.lineTo(x + Math.cos(a) * r * k, y + Math.sin(a) * r * k); }); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.arc(x + r * 0.25, y + r * 0.1, r * 0.22, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(x - r * 0.25, y + r * 0.35, r * 0.12, 0, 7); ctx.fill();
+    };
+    const parts = [], frags = [];
+    const boom = () => {
+      const n = closed ? 90 : 22;
+      for (let k = 0; k < n; k++) { const a = Math.random() * 6.283, v = (closed ? 5 : 2.4) * Math.random() + 0.6; parts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 1, s: Math.random() * 2 + 1, c: closed ? ['#FFD23F', '#4BE3A6', '#FFF4C2', '#FF9A2E'][k % 4] : '#A89C8F' }); }
+      const nf = closed ? 7 : 2;
+      for (let k = 0; k < nf; k++) { const a = closed ? k / nf * 6.283 + 0.3 : -0.6 + k * 1.1, v = closed ? 3.2 : 2; frags.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: closed ? 12 + (k % 3) * 4 : 9, rot: k, l: 1 }); }
+    };
+    const T = closed ? 2300 : 1500, hitAt = 380; let t0 = null, hit = false;
+    vib(closed ? [20, 40, 30] : 12);
+    const draw = (ts) => {
+      if (t0 == null) t0 = ts; const t = ts - t0; ctx.clearRect(0, 0, W, H);
+      if (t >= hitAt && !hit) { hit = true; boom(); }
+      if (closed && hit) { const q = Math.min(1, (t - hitAt) / 600); ctx.strokeStyle = `rgba(255,214,120,${1 - q})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, 20 + q * 140, 0, 7); ctx.stroke();
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 90); g.addColorStop(0, `rgba(255,230,150,${0.7 * (1 - q)})`); g.addColorStop(1, 'rgba(255,200,80,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 90, 0, 7); ctx.fill(); }
+      const shake = t < hitAt ? (t / hitAt) * 4 : Math.max(0, 1 - (t - hitAt) / 250) * 3;
+      const r = !hit ? R0 : closed ? 0 : R1 + (R0 - R1) * Math.max(0, 1 - (t - hitAt) / 260);
+      if (r > 0) {
+        rock(cx + (Math.random() - 0.5) * shake * 2, cy + (Math.random() - 0.5) * shake * 2, r, t / 900);
+        if (t > hitAt * 0.55 && !hit) { ctx.strokeStyle = 'rgba(255,190,120,.85)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx - 6, cy - 22); ctx.lineTo(cx + 3, cy - 6); ctx.lineTo(cx - 4, cy + 6); ctx.lineTo(cx + 8, cy + 20); ctx.stroke(); }
+      }
+      frags.forEach((f) => { f.x += f.vx; f.y += f.vy; f.vy += 0.04; f.l -= closed ? 0.012 : 0.02; ctx.globalAlpha = Math.max(0, f.l); rock(f.x, f.y, f.r, f.rot += 0.08); ctx.globalAlpha = 1; });
+      parts.forEach((p) => { p.x += p.vx; p.y += p.vy; p.vx *= 0.97; p.vy *= 0.97; p.l -= closed ? 0.012 : 0.022; ctx.globalAlpha = Math.max(0, p.l); ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, p.s, p.s); ctx.globalAlpha = 1; });
+      if (t < T) requestAnimationFrame(draw); else { el.classList.add('out'); setTimeout(() => el.remove(), 220); }
+    };
+    requestAnimationFrame(draw);
   }
   const vib = (n) => { try { navigator.vibrate && navigator.vibrate(n); } catch (_) {} };
 
@@ -965,7 +1008,9 @@
       if (!(amount > 0)) { toast('ใส่ยอดที่จ่าย'); return; }
       try {
         const f = C.debtPayForm(ST, { date, debt: el.dataset.k, acc, amount, after }, id);
-        const t = C.saveTxn(ST, 'exp', f, id); U.justSaved = true; persist(); closeSheet(); okPop('ชำระหนี้แล้ว', t.no); render();
+        const t = C.saveTxn(ST, 'exp', f, id); U.justSaved = true; persist(); closeSheet();
+        const left = C.balance(ST, el.dataset.k, null, f.date), prin = (f.splits.find((x) => x.cat === el.dataset.k) || { amount: 0 }).amount;
+        debtPop(C.accName(ST, el.dataset.k), t.no, left + prin, left); render();
       } catch (e) { toast(e.message); }
     },
     debtDraw: (el) => debtDrawSheet(el.dataset.k),
