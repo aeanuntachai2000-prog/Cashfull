@@ -559,7 +559,10 @@
   function debtSplit(st, o, exclId) {
     const before = balExcl(st, o.debt, o.date, exclId), d = (acct(st, o.debt) || {}).debt || {};
     let interest, est = false;
-    if (o.after != null && o.after !== '') {
+    if (o.interest != null && o.interest !== '') {
+      if (o.interest > o.amount) return { before, err: 'ดอกเบี้ยมากกว่ายอดที่จ่าย' };
+      interest = o.interest;
+    } else if (o.after != null && o.after !== '') {
       interest = o.amount - (before - o.after);
       if (o.after > before) return { before, err: 'ยอดหนี้หลังจ่ายมากกว่ายอดก่อนจ่าย' };
       if (interest < 0) return { before, err: 'ยอดหนี้หลังจ่ายน้อยเกินไป (ลดลงมากกว่าที่จ่าย)' };
@@ -578,7 +581,7 @@
     const splits = [];
     if (r.principal > 0) splits.push({ cat: o.debt, amount: r.principal });
     if (r.interest > 0) splits.push({ cat: '5180', amount: r.interest });
-    return { date: o.date, name: o.name || ('ชำระ ' + accName(st, o.debt)), acc: o.acc, amount: o.amount, splits, debt: o.debt, after: o.after == null || o.after === '' ? null : o.after };
+    return { date: o.date, name: o.name || ('ชำระ ' + accName(st, o.debt)), acc: o.acc, amount: o.amount, splits, debt: o.debt, after: o.after == null || o.after === '' ? null : o.after, interestIn: o.interest == null || o.interest === '' ? null : o.interest };
   }
   function obInfo(st) { const t = st.txns.find((x) => x.kind === 'ob' && !x.void); return { date: t ? t.date : st.settings.startDate, bal: t ? clone(t.form.bal) : {} }; }
   // create (code null) or update a debt; start = balance at opening date

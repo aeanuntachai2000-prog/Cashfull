@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.6.0';
+  const VERSION = '1.6.1';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -688,22 +688,34 @@
     sheet(`<h3>ชำระ ${esc(d.name)}</h3>
       <div class="grid2">${field('วันที่', `<input type="date" class="input" id="dpDate" data-in="dpCalc" value="${f ? f.date : today}">`)}
       ${field('จ่ายจาก', `<select class="select" id="dpAcc">${opts(cashAccts(), f ? f.acc : lastAcc('exp', 'acc', '1102'))}</select>`)}</div>
-      <div class="grid2">${field('ยอดที่จ่าย', bahtIn('dpAmt', amt))}${field('ยอดหนี้หลังจ่าย', bahtIn('dpAfter', f ? f.after : null, 'ดูจากแอปเจ้าหนี้'))}</div>
+      ${field('ยอดที่จ่าย', bahtIn('dpAmt', amt))}
+      <div class="grid2">${field('ดอกเบี้ยงวดนี้', bahtIn('dpInt', f && f.interestIn != null ? f.interestIn : null, 'ถ้ารู้'))}${field('ยอดหนี้หลังจ่าย', bahtIn('dpAfter', f ? f.after : null, 'ถ้ารู้'))}</div>
+      <div class="xs muted" style="line-height:1.5;margin-top:-4px">ใส่ช่องไหนก็ได้ อีกช่องคำนวณให้ ไม่ใส่เลยแอปจะประมาณดอกเบี้ยให้</div>
       <div class="card col" style="gap:2px;background:var(--bg)" id="dpOut"></div>
       <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn primary" data-act="debtPaySave" data-k="${code}" data-id="${t ? t.id : ''}">บันทึก</button></div>`);
-    U.dpCode = code; U.dpId = t ? t.id : null; dpCalc();
+    U.dpCode = code; U.dpId = t ? t.id : null; U.dpLast = f && f.interestIn != null ? 'int' : f && f.after != null ? 'after' : null; dpCalc();
   }
   function dpCalc() {
     const out = $('#dpOut'); if (!out) return;
-    const amount = sat('dpAmt'), after = sat('dpAfter'), date = $('#dpDate').value;
+    const amount = sat('dpAmt'), date = $('#dpDate').value;
     if (!(amount > 0) || !date) { out.innerHTML = '<div class="small muted">ใส่ยอดที่จ่าย</div>'; return; }
-    const r = C.debtSplit(ST, { date, debt: U.dpCode, amount, after }, U.dpId);
+    const o = dpInput(); o.date = date; o.amount = amount;
+    const r = C.debtSplit(ST, o, U.dpId);
+    // fill the other box from the one the user typed
+    const fill = (id, v) => { const e = $('#' + id); if (e && document.activeElement !== e) e.value = v == null ? '' : (v / 100).toFixed(2).replace(/\.00$/, ''); };
+    if (!r.err) { if (U.dpLast === 'int') fill('dpAfter', r.before - r.principal); else if (U.dpLast === 'after') fill('dpInt', r.interest); }
     if (r.err) { out.innerHTML = `<div class="kv"><span>ยอดก่อนจ่าย</span><span class="n">${m(r.before)}</span></div><div class="small neg">${r.err}</div>`; return; }
     out.innerHTML = `<div class="kv"><span>ยอดก่อนจ่าย</span><span class="n">${m(r.before)}</span></div>
       <div class="kv"><span>ตัดเงินต้น</span><span class="n pos">${m(r.principal)}</span></div>
       <div class="kv"><span>ดอกเบี้ย${r.est ? ' (ประมาณ)' : ''}</span><span class="n" style="color:var(--amber-t)">${m(r.interest)}</span></div>
       <div class="kv b"><span>คงเหลือหลังจ่าย</span><span class="n neg">${m(r.before - r.principal)}</span></div>
       ${r.est ? '<div class="xs muted" style="line-height:1.5">ใส่ยอดหนี้หลังจ่ายจากแอปเจ้าหนี้ ดอกเบี้ยจะตรงเป๊ะ</div>' : ''}`;
+  }
+  function dpInput() {
+    const o = { debt: U.dpCode };
+    if (U.dpLast === 'int' && sat('dpInt') != null) o.interest = sat('dpInt');
+    else if (U.dpLast === 'after' && sat('dpAfter') != null) o.after = sat('dpAfter');
+    return o;
   }
   function debtDrawSheet(code) {
     const d = C.acct(ST, code);
@@ -1199,10 +1211,12 @@
       } catch (e) { toast(e.message); }
     },
     debtPaySave: (el) => {
-      const amount = sat('dpAmt'), after = sat('dpAfter'), date = $('#dpDate').value, acc = $('#dpAcc').value, id = el.dataset.id || null;
+      const amount = sat('dpAmt'), date = $('#dpDate').value, acc = $('#dpAcc').value, id = el.dataset.id || null;
       if (!(amount > 0)) { toast('ใส่ยอดที่จ่าย'); return; }
       try {
-        const f = C.debtPayForm(ST, { date, debt: el.dataset.k, acc, amount, after }, id);
+        const o = dpInput(); Object.assign(o, { date, acc, amount, debt: el.dataset.k });
+        if ([o.interest, o.after].some((v) => Number.isNaN(v))) { toast('ตัวเลขไม่ถูกต้อง'); return; }
+        const f = C.debtPayForm(ST, o, id);
         const t = C.saveTxn(ST, 'exp', f, id); U.justSaved = true; persist(); closeSheet();
         const left = C.balance(ST, el.dataset.k, null, f.date), prin = (f.splits.find((x) => x.cat === el.dataset.k) || { amount: 0 }).amount;
         debtPop(C.accName(ST, el.dataset.k), t.no, left + prin, left); render();
@@ -1359,7 +1373,14 @@
     splitCat: (v, el) => { E.splits[Number(el.dataset.i)].cat = v; entryRefresh(); },
     splitAmt: (v, el) => { E.splits[Number(el.dataset.i)].amt = v.replace(/[^0-9.]/g, ''); entryRefresh(); },
     obDate: () => {},
-    dpCalc: () => dpCalc(),
+    dpCalc: (v, el) => {
+      if (el && (el.id === 'dpInt' || el.id === 'dpAfter')) {
+        const me = el.id === 'dpInt' ? 'int' : 'after';
+        if (String(v).trim() === '') { U.dpLast = null; const o2 = $(me === 'int' ? '#dpAfter' : '#dpInt'); if (o2) o2.value = ''; }
+        else U.dpLast = me;
+      }
+      dpCalc();
+    },
     dfCalc: () => dfCalc(),
     plAmt: (v) => { const n = Number(String(v).replace(/[,\s]/g, '')); if (isFinite(n) && n >= 0) { U.planAmt = Math.round(n * 100); const y = $('#sheet .sheet').scrollTop; debtPlanSheet(); $('#sheet .sheet').scrollTop = y; } }
   };
