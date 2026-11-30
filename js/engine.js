@@ -60,6 +60,9 @@
     { code: '5109', name: 'ประกันสังคม', g: 5, sys: 'ss' },
     { code: '5110', name: 'เบี้ยประกัน', g: 5, kw: 'ประกัน' },
     { code: '5180', name: 'ดอกเบี้ยจ่าย', g: 5, sys: 'int' },
+    { code: '5185', name: 'ขาดทุนจากทรัพย์สิน', g: 5, sys: 'aloss' },
+    { code: '5186', name: 'ค่าเสื่อมราคา', g: 5, sys: 'dep' },
+    { code: '4390', name: 'กำไรจากทรัพย์สิน', g: 4, tax: 'none', sys: 'again' },
     { code: '5190', name: 'ภาษีเงินได้', g: 5, sys: 'pit' },
     { code: '5199', name: 'อื่น ๆ', g: 5 }
   ];
@@ -480,6 +483,60 @@
     const cap = Math.round(rulesFor(Number(year) + 543).ssCap * 100 / 12);
     return Math.min(cap, Math.round(Math.max(wage, 165000) * 0.05));
   }
+  // ---------- assets (things you own: gold, funds, phone, car) ----------
+  // An asset is a g1 account with hold:true and meta a.asset = {type:'invest'|'item', life (months, items only)}
+  // Every asset txn carries form.asset = code and form.aop = 'buy'|'reval'|'dep'|'sell'
+  const ASSET_TYPES = { invest: 'ลงทุน (มูลค่าขึ้นลง)', item: 'ของใช้ (เสื่อมค่า)' };
+  function saveAsset(st, code, name, meta) {
+    let a = code && acct(st, code);
+    if (!a) { a = { code: nextCode(st, 1), name: name, g: 1, hold: true, hidden: false }; st.accounts.push(a); }
+    a.name = name; a.hold = true; a.asset = clone(meta);
+    return a;
+  }
+  const aTx = (st, code, op) => live(st).filter((t) => t.form && t.form.asset === code && (!op || t.form.aop === op));
+  function assetInfo(st, code, asOf) {
+    const a = acct(st, code), val = balance(st, code, null, asOf);
+    const all = aTx(st, code).filter((t) => t.date <= asOf).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.ts - y.ts));
+    const lastSell = all.filter((t) => t.form.aop === 'sell').map((t) => t.date).pop() || '';
+    const buys = all.filter((t) => t.form.aop === 'buy' && t.date >= lastSell);
+    const cost = buys.reduce((s, t) => s + t.form.amount, 0);
+    const first = buys.length ? buys[0].date : null;
+    const dep = all.filter((t) => t.form.aop === 'dep' && t.date >= lastSell).reduce((s, t) => s + t.form.amount, 0);
+    return Object.assign({ code: code, name: a.name, val: val, cost: cost, first: first, dep: dep, sold: !!lastSell && val === 0 }, a.asset);
+  }
+  function assets(st, asOf) { return st.accounts.filter((a) => a.g === 1 && a.asset && !a.hidden).map((a) => assetInfo(st, a.code, asOf)); }
+  function assetBuy(st, o) { return saveTxn(st, 'tr', { date: o.date, name: o.name || ('ซื้อ ' + accName(st, o.asset)), from: o.from, to: o.asset, amount: o.amount, asset: o.asset, aop: 'buy' }); }
+  // set market value: gain -> income 4390, loss -> expense 5185
+  function assetReval(st, o) {
+    const diff = o.value - balance(st, o.asset, null, o.date), nm = 'ปรับมูลค่า ' + accName(st, o.asset);
+    if (!diff) return null;
+    if (diff > 0) return saveTxn(st, 'inc', { date: o.date, name: nm, cat: '4390', acc: o.asset, amount: diff, wht: 0, ss: 0, asset: o.asset, aop: 'reval' });
+    return saveTxn(st, 'exp', { date: o.date, name: nm, cat: '5185', acc: o.asset, amount: -diff, asset: o.asset, aop: 'reval' });
+  }
+  // straight-line depreciation for items: one entry per finished month, dated month end
+  function depDue(st, code, asOf) {
+    const i = assetInfo(st, code, asOf); if (i.type !== 'item' || !i.first || !(i.life > 0) || i.val <= 0) return [];
+    const per = Math.round(i.cost / i.life), done = aTx(st, code, 'dep').map((t) => t.date.slice(0, 7));
+    const out = []; let ym = i.first.slice(0, 7), left = i.val;
+    while (true) {
+      const end = monthEnd(ym); if (end > asOf || left <= 0) break;
+      if (done.indexOf(ym) < 0) { const amt = Math.min(per, left); out.push({ date: end, amount: amt }); left -= amt; }
+      ym = shiftMonth(ym, 1);
+    }
+    return out;
+  }
+  function assetDep(st, code, asOf) {
+    return depDue(st, code, asOf).map((d) => saveTxn(st, 'exp', { date: d.date, name: 'ค่าเสื่อม ' + accName(st, code), cat: '5186', acc: code, amount: d.amount, asset: code, aop: 'dep' }));
+  }
+  // sell everything: book value moves to `to`, difference is gain/loss
+  function assetSell(st, o) {
+    const book = balance(st, o.asset, null, o.date), nm = 'ขาย ' + accName(st, o.asset), out = [];
+    const tr = Math.min(book, o.price);
+    if (tr > 0) out.push(saveTxn(st, 'tr', { date: o.date, name: nm, from: o.asset, to: o.to, amount: tr, asset: o.asset, aop: 'sell' }));
+    if (o.price > book) out.push(saveTxn(st, 'inc', { date: o.date, name: nm + ' (กำไร)', cat: '4390', acc: o.to, amount: o.price - book, wht: 0, ss: 0, asset: o.asset, aop: 'sell' }));
+    if (o.price < book) out.push(saveTxn(st, 'exp', { date: o.date, name: nm + ' (ขาดทุน)', cat: '5185', acc: o.asset, amount: book - o.price, asset: o.asset, aop: 'sell' }));
+    return out;
+  }
   // ---------- debts ----------
   // A debt is a liability account (g 2) carrying meta a.debt = {type:'loan'|'later', limit, rate, due, min} (money in satang, rate %/yr)
   const DEBT_TYPES = { loan: 'สินเชื่อเงินสด', later: 'จ่ายทีหลัง / บัตร' };
@@ -613,7 +670,7 @@
     st.txns.forEach((t) => {
       t.lines.forEach((l) => { l.a = f(l.a); });
       const fm = t.form; if (!fm) return;
-      ['cat', 'acc', 'from', 'to', 'debt', 'otCat'].forEach((k) => { if (fm[k] != null) fm[k] = f(fm[k]); });
+      ['cat', 'acc', 'from', 'to', 'debt', 'otCat', 'asset'].forEach((k) => { if (fm[k] != null) fm[k] = f(fm[k]); });
       if (fm.splits) fm.splits.forEach((x) => { x.cat = f(x.cat); });
       if (fm.deds) fm.deds.forEach((x) => { x.a = f(x.a); });
       if (fm.bal) { const nb = {}; Object.keys(fm.bal).forEach((k) => { nb[f(k)] = fm.bal[k]; }); t.form.bal = nb; }
@@ -653,7 +710,7 @@
   const api = {
     toSatang, fmt, today, iso, addDays, monthStart, monthEnd, shiftMonth, thDate, thMonth, TH_M,
     GROUPS, DEFAULT_ACCOUNTS, TAX_TYPES, rulesFor, newState, acct, accName, groupOf, nextCode,
-    ssAuto, trialSheet, migrate, checkCode, recode, DEBT_TYPES, debts, debtSplit, debtPayForm, saveDebt, payoff, obInfo, PREFIX, voucherKey, buildLines, isBalanced, txnTotal, saveTxn, voidTxn, setOpening, openingOf,
+    ASSET_TYPES, saveAsset, assets, assetInfo, assetBuy, assetReval, depDue, assetDep, assetSell, ssAuto, trialSheet, migrate, checkCode, recode, DEBT_TYPES, debts, debtSplit, debtPayForm, saveDebt, payoff, obInfo, PREFIX, voucherKey, buildLines, isBalanced, txnTotal, saveTxn, voidTxn, setOpening, openingOf,
     live, balance, rawBal, journal, ledger, trialBalance, balanceSheet, periodTotals, expenseByCat, flow,
     computeTax, bracketTax, withholdingPlan, suggest, guess, findDuplicate, exportData, importData, clone, validateForm
   };

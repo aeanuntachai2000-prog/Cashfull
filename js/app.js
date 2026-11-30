@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.5.15';
+  const VERSION = '1.6.0';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -59,7 +59,7 @@
   const accts = (pred) => ST.accounts.filter((a) => !a.hidden && pred(a)).sort((a, b) => a.code.localeCompare(b.code));
   const payAccts = () => accts((a) => (a.g === 1 && a.sys !== 'wht' && !a.hold) || a.g === 2);
   const cashAccts = () => accts((a) => a.g === 1 && a.sys !== 'wht' && !a.hold);
-  const dedAccts = () => accts((a) => (a.g === 1 && a.hold) || a.g === 2 || (a.g === 5 && !a.sys));
+  const dedAccts = () => accts((a) => (a.g === 1 && a.hold && !a.asset) || a.g === 2 || (a.g === 5 && !a.sys));
   const expCats = () => accts((a) => a.g === 5 && a.sys !== 'pit');
   const incCats = () => accts((a) => a.g === 4);
   const opts = (list, sel) => list.map((a) => `<option value="${a.code}"${a.code === sel ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
@@ -537,7 +537,7 @@
 
   // ----- accounts -----
   SCREENS.acc = function () {
-    const tabs = [['journal', 'สมุดรายวัน'], ['ledger', 'แยกประเภท'], ['trial', 'งบทดลอง'], ['bs', 'งบดุล'], ['debt', 'หนี้'], ['tax', 'ภาษี']]
+    const tabs = [['journal', 'สมุดรายวัน'], ['ledger', 'แยกประเภท'], ['trial', 'งบทดลอง'], ['bs', 'งบดุล'], ['debt', 'หนี้'], ['asset', 'ทรัพย์สิน'], ['tax', 'ภาษี']]
       .map(([k, t]) => `<button class="${U.accTab === k ? 'on' : ''}" data-act="accTab" data-k="${k}">${t}</button>`).join('').repeat(3);
     const range = `<div class="grid2">${field('ตั้งแต่วันที่', dateIn('from', U.from))}${field('ถึงวันที่', dateIn('to', U.to))}</div>`;
     let body = '';
@@ -547,6 +547,7 @@
     if (U.accTab === 'bs') body = bsView();
     if (U.accTab === 'tax') body = taxView();
     if (U.accTab === 'debt') body = debtView();
+    if (U.accTab === 'asset') body = assetView();
     return `<div class="page"><div class="h1">บัญชี</div><div class="chips" id="accChips">${tabs}</div>${body}</div>`;
   };
   function journalView() {
@@ -732,6 +733,70 @@
       ${field('จ่ายหนี้ได้เดือนละ (ขั้นต่ำรวม ' + m(minSum) + ')', `<input class="input n" id="plAmt" inputmode="decimal" data-in="plAmt" value="${(U.planAmt / 100).toFixed(0)}">`)}
       <div class="seg" style="grid-template-columns:1fr 1fr">${[['rate', 'โปะดอกสูงก่อน'], ['small', 'ปิดก้อนเล็กก่อน']].map(([k, t]) => `<button class="${U.planM === k ? 'on' : ''}" data-act="planM" data-k="${k}">${t}</button>`).join('')}</div>
       ${body}`);
+  }
+
+  // ----- assets -----
+  function assetView() {
+    const list = C.assets(ST, today);
+    const due = list.reduce((s2, a) => s2 + C.depDue(ST, a.code, today).length, 0);
+    if (!list.length) return `<div class="card col" style="gap:10px;text-align:center;padding:22px 16px">
+      <div style="font-size:15px;font-weight:600">ยังไม่มีทรัพย์สิน</div>
+      <div class="small muted" style="line-height:1.6">บันทึกของที่ซื้อไว้แล้วยังมีมูลค่า เช่น ทอง กองทุน หุ้น มือถือ รถ ไม่นับเป็นรายจ่าย แต่ไปอยู่ในงบดุล</div>
+      <button class="btn primary" data-act="assetEdit">+ เพิ่มทรัพย์สิน</button></div>`;
+    const have = list.filter((a) => !a.sold), tot = have.reduce((s2, a) => s2 + a.val, 0), cost = have.reduce((s2, a) => s2 + a.cost, 0);
+    const cards = list.sort((a, b) => (a.sold - b.sold) || b.val - a.val).map((a) => {
+      const g = a.val - a.cost, item = a.type === 'item';
+      let sub = '';
+      if (a.sold) sub = '<span class="dtag pos xs">ขายแล้ว</span>';
+      else if (item) { const per = a.life ? Math.round(a.cost / a.life) : 0, left = per ? Math.round(a.val / per) : 0; sub = `<div class="xs muted">ทุน ${m(a.cost)} · เสื่อมแล้ว ${m(a.dep)}${a.life ? ' · เหลืออีกประมาณ ' + left + ' เดือน' : ''}</div><div class="ubar"><i style="width:${a.cost ? (a.val / a.cost * 100).toFixed(1) : 0}%;background:var(--green)"></i></div>`; }
+      else sub = `<div class="row sb xs"><span class="muted">ทุน ${m(a.cost)}</span><span class="${g >= 0 ? 'pos' : 'neg'}">${g >= 0 ? '+' : '−'}${m(Math.abs(g))}${a.cost ? ' (' + (g / a.cost * 100).toFixed(1) + '%)' : ''}</span></div>`;
+      return `<button class="card col debtc" data-act="assetOpen" data-k="${a.code}"${a.sold ? ' style="opacity:.55"' : ''}>
+        <div class="row sb"><span style="font-weight:600;font-size:15px">${esc(a.name)}</span><span class="n" style="font-weight:600;font-size:16px">${m(a.val)}</span></div>
+        <div class="xs muted">${item ? 'ของใช้ · เสื่อมค่า' : 'ลงทุน · มูลค่าขึ้นลง'}</div>${sub}</button>`;
+    }).join('');
+    return `<div class="card col" style="gap:6px">
+        <div class="small muted">มูลค่าทรัพย์สินทั้งหมด</div><div class="big pos n">${m(tot)}</div>
+        <div class="xs muted">ทุนรวม ${m(cost)} · ${tot - cost >= 0 ? 'สูงกว่าทุน' : 'ต่ำกว่าทุน'} <span class="${tot - cost >= 0 ? 'pos' : 'neg'}">${m(Math.abs(tot - cost))}</span></div></div>
+      ${due ? `<button class="banner" data-act="depAll"><span>มีค่าเสื่อมราคา ${due} เดือนที่ยังไม่ได้ลง แตะเพื่อลงให้</span><span>›</span></button>` : ''}
+      <button class="btn sm" data-act="assetEdit">+ เพิ่มทรัพย์สิน</button>${cards}`;
+  }
+  function assetEdit(code) {
+    const a = code ? C.acct(ST, code) : null, d = (a && a.asset) || { type: 'invest', life: '' };
+    U.aType = d.type;
+    sheet(`<h3>${a ? 'แก้ไขทรัพย์สิน' : 'เพิ่มทรัพย์สิน'}</h3>
+      ${field('ชื่อ', `<input class="input" id="aName" value="${a ? esc(a.name) : ''}" placeholder="เช่น ทองคำ, กองทุน SSF, iPhone">`)}
+      <div class="seg" style="grid-template-columns:1fr 1fr" id="aType">${['invest', 'item'].map((k) => `<button class="${d.type === k ? 'on' : ''}" data-act="aType" data-k="${k}">${k === 'invest' ? 'ลงทุน (ขึ้นลง)' : 'ของใช้ (เสื่อมค่า)'}</button>`).join('')}</div>
+      <div id="aLifeBox" style="${d.type === 'item' ? '' : 'display:none'}">${field('ใช้งานได้ประมาณ (เดือน)', `<input class="input n" id="aLife" inputmode="numeric" value="${d.life || ''}" placeholder="เช่น มือถือ 36, รถ 120">`)}</div>
+      ${a ? '' : `<div class="small muted" style="margin-top:4px">ซื้อครั้งแรก</div>
+      <div class="grid2">${field('วันที่ซื้อ', `<input type="date" class="input" id="aDate" value="${today}" max="${today}">`)}${field('จ่ายจาก', `<select class="select" id="aFrom">${opts(payAccts(), lastAcc('exp', 'acc', '1102'))}</select>`)}</div>
+      ${field('ราคาที่ซื้อ', bahtIn('aAmt', null))}`}
+      <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn primary" data-act="assetSave" data-k="${code || ''}">บันทึก</button></div>`);
+  }
+  function assetOpen(code) {
+    const a = C.assetInfo(ST, code, today), item = a.type === 'item';
+    const hist = C.ledger(ST, code, null, null).rows.slice(-8).reverse().map((r) => `<button class="kv" style="width:100%;border:0;background:none;color:inherit;text-align:left" data-act="detail" data-id="${r.id}"><span>${C.thDate(r.date)} · ${esc(r.name)}</span><span class="n ${r.delta > 0 ? 'pos' : 'neg'}">${r.delta > 0 ? '+' : '−'}${m(Math.abs(r.delta))}</span></button>`).join('');
+    const dueN = C.depDue(ST, code, today).length;
+    sheet(`<div class="row sb"><h3 style="margin:0">${esc(a.name)}</h3><button class="btn sm" style="width:auto;padding:0 14px" data-act="assetEdit" data-k="${code}">แก้ไข</button></div>
+      <div class="card col" style="gap:2px;background:var(--bg)">
+        <div class="kv b"><span>มูลค่าตอนนี้</span><span class="n">${m(a.val)}</span></div>
+        <div class="kv"><span>ทุน</span><span class="n">${m(a.cost)}</span></div>
+        ${item ? `<div class="kv"><span>เสื่อมไปแล้ว</span><span class="n">${m(a.dep)}</span></div><div class="kv"><span>อายุใช้งาน</span><span>${a.life || '-'} เดือน</span></div>` : `<div class="kv"><span>สูง/ต่ำกว่าทุน</span><span class="n ${a.val - a.cost >= 0 ? 'pos' : 'neg'}">${a.val - a.cost >= 0 ? '+' : '−'}${m(Math.abs(a.val - a.cost))}</span></div>`}</div>
+      <div class="grid2"><button class="btn" data-act="assetBuy" data-k="${code}">ซื้อเพิ่ม</button>${item
+        ? `<button class="btn" data-act="assetDep" data-k="${code}"${dueN ? '' : ' style="opacity:.5"'}>ลงค่าเสื่อม${dueN ? ' (' + dueN + ')' : ''}</button>`
+        : `<button class="btn" data-act="assetReval" data-k="${code}">ปรับมูลค่า</button>`}</div>
+      <button class="btn primary" data-act="assetSell" data-k="${code}"${a.val > 0 ? '' : ' style="opacity:.5"'}>ขาย</button>
+      <div class="small muted" style="margin-top:4px">ความเคลื่อนไหวล่าสุด</div><div class="col" style="gap:0">${hist || '<div class="small muted">ยังไม่มีรายการ</div>'}</div>`);
+  }
+  function assetFormSheet(code, op) {
+    const a = C.assetInfo(ST, code, today);
+    const t = { buy: 'ซื้อเพิ่ม', reval: 'ปรับมูลค่า', sell: 'ขาย' }[op];
+    sheet(`<h3>${t} ${esc(a.name)}</h3>
+      <div class="grid2">${field('วันที่', `<input type="date" class="input" id="afDate" value="${today}" max="${today}">`)}
+      ${op === 'reval' ? `<div>${field('มูลค่าเดิม', `<div class="input n" style="display:flex;align-items:center">${m(a.val)}</div>`)}</div>`
+        : field(op === 'buy' ? 'จ่ายจาก' : 'เงินเข้าบัญชี', `<select class="select" id="afAcc">${opts(op === 'buy' ? payAccts() : cashAccts(), lastAcc('exp', 'acc', '1102'))}</select>`)}</div>
+      ${field(op === 'buy' ? 'ราคาที่ซื้อ' : op === 'reval' ? 'มูลค่าตลาดตอนนี้' : 'ราคาที่ขายได้ (ขายทั้งหมด)', bahtIn('afAmt', null))}
+      <div class="xs muted" style="line-height:1.5">${op === 'reval' ? 'สูงขึ้นลงเป็นกำไรจากทรัพย์สิน ต่ำลงลงเป็นขาดทุนจากทรัพย์สิน (ยังไม่ได้ขาย)' : op === 'sell' ? 'มูลค่าตอนนี้ ' + m(a.val) + ' · ส่วนต่างกับราคาขายจะลงเป็นกำไรหรือขาดทุน' : 'ไม่นับเป็นรายจ่าย เงินย้ายไปอยู่ในทรัพย์สิน'}</div>
+      <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn primary" data-act="assetDo" data-k="${code}" data-op="${op}">บันทึก</button></div>`);
   }
   // interest paid per month of a year, with lenders
   function intSheet(y) {
@@ -1082,6 +1147,37 @@
     debtPay: (el) => debtPaySheet(el.dataset.k),
     debtFix: (el) => debtFixSheet(el.dataset.k),
     intSheet: (el) => intSheet(el.dataset.k),
+    assetEdit: (el) => assetEdit(el.dataset.k || null),
+    assetOpen: (el) => assetOpen(el.dataset.k),
+    aType: (el) => { U.aType = el.dataset.k; document.querySelectorAll('#aType button').forEach((b) => b.classList.toggle('on', b === el)); $('#aLifeBox').style.display = U.aType === 'item' ? '' : 'none'; },
+    assetSave: (el) => {
+      const name = $('#aName').value.trim(); if (!name) { toast('ใส่ชื่อทรัพย์สิน'); return; }
+      const code = el.dataset.k || null;
+      if (ST.accounts.some((x) => x.name === name && x.code !== code)) { toast('ชื่อนี้ซ้ำกับบัญชีอื่น'); return; }
+      const life = parseInt(($('#aLife') || {}).value, 10) || 0;
+      if (U.aType === 'item' && !(life > 0)) { toast('ใส่อายุใช้งานเป็นเดือน'); return; }
+      if (!code) { const amt = sat('aAmt'); if (!(amt > 0)) { toast('ใส่ราคาที่ซื้อ'); return; } }
+      try {
+        const a = C.saveAsset(ST, code, name, { type: U.aType || 'invest', life: U.aType === 'item' ? life : 0 });
+        if (!code) C.assetBuy(ST, { date: $('#aDate').value, asset: a.code, from: $('#aFrom').value, amount: sat('aAmt') });
+        persist(); closeSheet(); toast(code ? 'แก้ไขแล้ว' : 'เพิ่มทรัพย์สินแล้ว'); render();
+      } catch (e) { toast(e.message); }
+    },
+    assetBuy: (el) => assetFormSheet(el.dataset.k, 'buy'),
+    assetReval: (el) => assetFormSheet(el.dataset.k, 'reval'),
+    assetSell: (el) => { if (C.balance(ST, el.dataset.k, null, today) > 0) assetFormSheet(el.dataset.k, 'sell'); },
+    assetDo: (el) => {
+      const code = el.dataset.k, op = el.dataset.op, date = $('#afDate').value, amt = sat('afAmt');
+      if (amt == null || Number.isNaN(amt) || amt < 0 || (op !== 'reval' && !(amt > 0))) { toast('ใส่จำนวนเงิน'); return; }
+      try {
+        if (op === 'buy') C.assetBuy(ST, { date, asset: code, from: $('#afAcc').value, amount: amt });
+        if (op === 'reval') { if (!C.assetReval(ST, { date, asset: code, value: amt })) { toast('มูลค่าเท่าเดิม'); return; } }
+        if (op === 'sell') C.assetSell(ST, { date, asset: code, to: $('#afAcc').value, price: amt });
+        U.justSaved = true; persist(); closeSheet(); toast({ buy: 'บันทึกการซื้อแล้ว', reval: 'ปรับมูลค่าแล้ว', sell: 'บันทึกการขายแล้ว' }[op]); render();
+      } catch (e) { toast(e.message); }
+    },
+    assetDep: (el) => { const n = C.assetDep(ST, el.dataset.k, today).length; if (!n) { toast('ค่าเสื่อมเป็นปัจจุบันแล้ว'); return; } persist(); closeSheet(); toast('ลงค่าเสื่อม ' + n + ' เดือนแล้ว'); render(); },
+    depAll: () => { let n = 0; C.assets(ST, today).forEach((a) => { n += C.assetDep(ST, a.code, today).length; }); persist(); toast('ลงค่าเสื่อม ' + n + ' รายการแล้ว'); render(); },
     dfWhy: (el) => { const d = $('#dfDate'); if (d) U.dfDate = d.value; U.dfWhy = el.dataset.k; dfCalc(); },
     debtFixSave: (el) => {
       const code = el.dataset.k, real = sat('dfReal');
@@ -1127,6 +1223,7 @@
       const t = ST.txns.find((x) => x.id === el.dataset.id); closeSheet();
       if (t.kind === 'ob') { U.open.ob = true; go('set'); return; }
       if (t.form && t.form.debt) { debtPaySheet(t.form.debt, t); return; }
+      if (t.form && t.form.asset) { closeSheet(); toast('รายการทรัพย์สินแก้ไม่ได้ ลบแล้วบันทึกใหม่จากหน้าทรัพย์สิน'); return; }
       loadEntry(t); U.prev = U.screen; U.screen = 'entry'; render(); $('#view').scrollTop = 0;
     },
     delTx: (el) => {
