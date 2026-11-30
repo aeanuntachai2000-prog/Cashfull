@@ -508,7 +508,8 @@
       if (interest < 0) return { before, err: 'ยอดหนี้หลังจ่ายน้อยเกินไป (ลดลงมากกว่าที่จ่าย)' };
     } else {
       const lp = lastPayDate(st, o.debt, o.date, exclId);
-      const days = lp ? Math.max(1, Math.round((new Date(o.date) - new Date(lp)) / 864e5)) : 30;
+      // one billing cycle at most: a longer gap usually means a payment wasn't recorded, not extra interest
+      const days = lp ? Math.min(31, Math.max(1, Math.round((new Date(o.date) - new Date(lp)) / 864e5))) : 30;
       interest = Math.min(o.amount, estInterest(before, d.rate, days)); est = true;
     }
     const principal = Math.min(before > 0 ? before : o.amount, o.amount - interest);
