@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.6.4';
+  const VERSION = '1.6.5';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
@@ -751,6 +751,11 @@
   }
 
   // ----- assets -----
+  // bought before the start date and funded by equity -> one opening entry at its worn value
+  function assetBuyOrOpen(date, asset, from, amount) {
+    if (from === '3101' && date < ST.settings.startDate) return C.assetOpening(ST, { date, asset, cost: amount });
+    return C.assetBuy(ST, { date, asset, from, amount });
+  }
   // owned before the app's start date: the other side is owner's equity, not cash or debt
   const EQ_OPT = '<option value="3101">ทุน · มีอยู่ก่อนเริ่มใช้แอป</option>';
   function assetView() {
@@ -791,7 +796,9 @@
   }
   function assetOpen(code) {
     const a = C.assetInfo(ST, code, today), item = a.type === 'item';
-    const hist = C.ledger(ST, code, null, null).rows.slice(-8).reverse().map((r) => `<button class="kv" style="width:100%;border:0;background:none;color:inherit;text-align:left" data-act="detail" data-id="${r.id}"><span>${C.thDate(r.date)} · ${esc(r.name)}</span><span class="n ${r.delta > 0 ? 'pos' : 'neg'}">${r.delta > 0 ? '+' : '−'}${m(Math.abs(r.delta))}</span></button>`).join('');
+    const allRows = C.ledger(ST, code, null, null).rows, recent = allRows.slice(-8);
+    const keep = allRows.filter((r) => recent.indexOf(r) < 0 && r.delta > 0);
+    const hist = keep.concat(recent).reverse().map((r) => `<button class="kv" style="width:100%;border:0;background:none;color:inherit;text-align:left" data-act="detail" data-id="${r.id}"><span>${C.thDate(r.date)} · ${esc(r.name)}</span><span class="n ${r.delta > 0 ? 'pos' : 'neg'}">${r.delta > 0 ? '+' : '−'}${m(Math.abs(r.delta))}</span></button>`).join('');
     const dueN = C.depDue(ST, code, today).length;
     sheet(`<div class="row sb"><h3 style="margin:0">${esc(a.name)}</h3><button class="btn sm" style="width:auto;padding:0 14px" data-act="assetEdit" data-k="${code}">แก้ไข</button></div>
       <div class="card col" style="gap:2px;background:var(--bg)">
@@ -1184,7 +1191,7 @@
       if (!code) { const amt = sat('aAmt'); if (!(amt > 0)) { toast('ใส่ราคาที่ซื้อ'); return; } }
       try {
         const a = C.saveAsset(ST, code, name, { type: U.aType || 'invest', life: U.aType === 'item' ? life : 0 });
-        if (!code) C.assetBuy(ST, { date: $('#aDate').value, asset: a.code, from: $('#aFrom').value, amount: sat('aAmt') });
+        if (!code) assetBuyOrOpen($('#aDate').value, a.code, $('#aFrom').value, sat('aAmt'));
         persist(); closeSheet(); toast(code ? 'แก้ไขแล้ว' : 'เพิ่มทรัพย์สินแล้ว'); render();
       } catch (e) { toast(e.message); }
     },
@@ -1195,7 +1202,7 @@
       const code = el.dataset.k, op = el.dataset.op, date = $('#afDate').value, amt = sat('afAmt');
       if (amt == null || Number.isNaN(amt) || amt < 0 || (op !== 'reval' && !(amt > 0))) { toast('ใส่จำนวนเงิน'); return; }
       try {
-        if (op === 'buy') C.assetBuy(ST, { date, asset: code, from: $('#afAcc').value, amount: amt });
+        if (op === 'buy') assetBuyOrOpen(date, code, $('#afAcc').value, amt);
         if (op === 'reval') { if (!C.assetReval(ST, { date, asset: code, value: amt })) { toast('มูลค่าเท่าเดิม'); return; } }
         if (op === 'sell') C.assetSell(ST, { date, asset: code, to: $('#afAcc').value, price: amt });
         U.justSaved = true; persist(); closeSheet(); toast({ buy: 'บันทึกการซื้อแล้ว', reval: 'ปรับมูลค่าแล้ว', sell: 'บันทึกการขายแล้ว' }[op]); render();
@@ -1255,7 +1262,10 @@
     },
     delTx: (el) => {
       if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'แตะอีกครั้งเพื่อลบ'; return; }
-      C.voidTxn(ST, el.dataset.id); persist(); closeSheet(); toast('ลบแล้ว (เลขที่ไม่นำกลับมาใช้ซ้ำ)'); render();
+      const vt = ST.txns.find((x) => x.id === el.dataset.id);
+      C.voidTxn(ST, el.dataset.id);
+      const nd = vt && vt.form && vt.form.aop === 'buy' ? C.assetCleanup(ST, vt.form.asset) : 0;
+      persist(); closeSheet(); toast(nd ? 'ลบแล้ว พร้อมค่าเสื่อม ' + nd + ' รายการ' : 'ลบแล้ว (เลขที่ไม่นำกลับมาใช้ซ้ำ)'); render();
     },
     cancelEdit: () => { E = null; go(U.prev || 'list'); },
     kind: (el) => { const keep = { date: E.date, name: E.name, amount: E.amount }; newEntry(el.dataset.k); Object.assign(E, keep); applyGuess(); render(); },

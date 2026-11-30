@@ -499,13 +499,31 @@
     const all = aTx(st, code).filter((t) => t.date <= asOf).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.ts - y.ts));
     const lastSell = all.filter((t) => t.form.aop === 'sell').map((t) => t.date).pop() || '';
     const buys = all.filter((t) => t.form.aop === 'buy' && t.date >= lastSell);
-    const cost = buys.reduce((s, t) => s + t.form.amount, 0);
-    const first = buys.length ? buys[0].date : null;
-    const dep = all.filter((t) => t.form.aop === 'dep' && t.date >= lastSell).reduce((s, t) => s + t.form.amount, 0);
+    // an opening buy (owned before the start date) carries origCost/origDate; its earlier wear is already netted into amount
+    const cost = buys.reduce((s, t) => s + (t.form.origCost || t.form.amount), 0);
+    const first = buys.length ? buys.map((t) => t.form.origDate || t.date).sort()[0] : null;
+    const prior = buys.reduce((s, t) => s + (t.form.origCost ? t.form.origCost - t.form.amount : 0), 0);
+    const dep = prior + all.filter((t) => t.form.aop === 'dep' && t.date >= lastSell).reduce((s, t) => s + t.form.amount, 0);
     return Object.assign({ code: code, name: a.name, val: val, cost: cost, first: first, dep: dep, sold: !!lastSell && val === 0 }, a.asset);
   }
   function assets(st, asOf) { return st.accounts.filter((a) => a.g === 1 && a.asset && !a.hidden).map((a) => assetInfo(st, a.code, asOf)); }
   function assetBuy(st, o) { return saveTxn(st, 'tr', { date: o.date, name: o.name || ('ซื้อ ' + accName(st, o.asset)), from: o.from, to: o.asset, amount: o.amount, asset: o.asset, aop: 'buy' }); }
+  // asset owned before the start date: one entry on the start date at its worn value (cost minus wear so far)
+  function assetOpening(st, o) {
+    const sd = st.settings.startDate, a = acct(st, o.asset), life = (a.asset || {}).life || 0;
+    let nbv = o.cost;
+    if (a.asset && a.asset.type === 'item' && life > 0) {
+      const per = Math.round(o.cost / life); let ym = o.date.slice(0, 7), n = 0;
+      while (ym < sd.slice(0, 7)) { n++; ym = shiftMonth(ym, 1); }
+      nbv = Math.max(0, o.cost - per * n);
+    }
+    return saveTxn(st, 'tr', { date: sd, name: 'ยอดยกมา ' + a.name, from: '3101', to: o.asset, amount: nbv, asset: o.asset, aop: 'buy', origCost: o.cost, origDate: o.date });
+  }
+  // when a purchase is deleted and nothing else bought remains, its depreciation goes too
+  function assetCleanup(st, code) {
+    if (aTx(st, code, 'buy').length) return 0;
+    let n = 0; aTx(st, code, 'dep').forEach((t) => { voidTxn(st, t.id); n++; }); return n;
+  }
   // set market value: gain -> income 4390, loss -> expense 5185
   function assetReval(st, o) {
     const diff = o.value - balance(st, o.asset, null, o.date), nm = 'ปรับมูลค่า ' + accName(st, o.asset);
@@ -714,7 +732,7 @@
   const api = {
     toSatang, fmt, today, iso, addDays, monthStart, monthEnd, shiftMonth, thDate, thMonth, TH_M,
     GROUPS, DEFAULT_ACCOUNTS, TAX_TYPES, rulesFor, newState, acct, accName, groupOf, nextCode,
-    ASSET_TYPES, saveAsset, assets, assetInfo, assetBuy, assetReval, depDue, assetDep, assetSell, ssAuto, trialSheet, migrate, checkCode, recode, DEBT_TYPES, debts, debtSplit, debtPayForm, saveDebt, payoff, obInfo, PREFIX, voucherKey, buildLines, isBalanced, txnTotal, saveTxn, voidTxn, setOpening, openingOf,
+    ASSET_TYPES, saveAsset, assetOpening, assetCleanup, assets, assetInfo, assetBuy, assetReval, depDue, assetDep, assetSell, ssAuto, trialSheet, migrate, checkCode, recode, DEBT_TYPES, debts, debtSplit, debtPayForm, saveDebt, payoff, obInfo, PREFIX, voucherKey, buildLines, isBalanced, txnTotal, saveTxn, voidTxn, setOpening, openingOf,
     live, balance, rawBal, journal, ledger, trialBalance, balanceSheet, periodTotals, expenseByCat, flow,
     computeTax, bracketTax, withholdingPlan, suggest, guess, findDuplicate, exportData, importData, clone, validateForm
   };
