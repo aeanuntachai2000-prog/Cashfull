@@ -5,8 +5,11 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.6.1';
+  const VERSION = '1.6.4';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // power saving mode (device-only preference)
+  window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
+  document.body.classList.toggle('eco', window.CF_ECO);
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
   // count-up numbers: <span data-cu="key" data-v="satang">
@@ -748,6 +751,8 @@
   }
 
   // ----- assets -----
+  // owned before the app's start date: the other side is owner's equity, not cash or debt
+  const EQ_OPT = '<option value="3101">ทุน · มีอยู่ก่อนเริ่มใช้แอป</option>';
   function assetView() {
     const list = C.assets(ST, today);
     const due = list.reduce((s2, a) => s2 + C.depDue(ST, a.code, today).length, 0);
@@ -780,7 +785,7 @@
       <div class="seg" style="grid-template-columns:1fr 1fr" id="aType">${['invest', 'item'].map((k) => `<button class="${d.type === k ? 'on' : ''}" data-act="aType" data-k="${k}">${k === 'invest' ? 'ลงทุน (ขึ้นลง)' : 'ของใช้ (เสื่อมค่า)'}</button>`).join('')}</div>
       <div id="aLifeBox" style="${d.type === 'item' ? '' : 'display:none'}">${field('ใช้งานได้ประมาณ (เดือน)', `<input class="input n" id="aLife" inputmode="numeric" value="${d.life || ''}" placeholder="เช่น มือถือ 36, รถ 120">`)}</div>
       ${a ? '' : `<div class="small muted" style="margin-top:4px">ซื้อครั้งแรก</div>
-      <div class="grid2">${field('วันที่ซื้อ', `<input type="date" class="input" id="aDate" value="${today}" max="${today}">`)}${field('จ่ายจาก', `<select class="select" id="aFrom">${opts(payAccts(), lastAcc('exp', 'acc', '1102'))}</select>`)}</div>
+      <div class="grid2">${field('วันที่ซื้อ', `<input type="date" class="input" id="aDate" value="${today}" max="${today}">`)}${field('จ่ายจาก', `<select class="select" id="aFrom">${opts(payAccts(), lastAcc('exp', 'acc', '1102'))}${EQ_OPT}</select>`)}</div>
       ${field('ราคาที่ซื้อ', bahtIn('aAmt', null))}`}
       <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn primary" data-act="assetSave" data-k="${code || ''}">บันทึก</button></div>`);
   }
@@ -805,7 +810,7 @@
     sheet(`<h3>${t} ${esc(a.name)}</h3>
       <div class="grid2">${field('วันที่', `<input type="date" class="input" id="afDate" value="${today}" max="${today}">`)}
       ${op === 'reval' ? `<div>${field('มูลค่าเดิม', `<div class="input n" style="display:flex;align-items:center">${m(a.val)}</div>`)}</div>`
-        : field(op === 'buy' ? 'จ่ายจาก' : 'เงินเข้าบัญชี', `<select class="select" id="afAcc">${opts(op === 'buy' ? payAccts() : cashAccts(), lastAcc('exp', 'acc', '1102'))}</select>`)}</div>
+        : field(op === 'buy' ? 'จ่ายจาก' : 'เงินเข้าบัญชี', `<select class="select" id="afAcc">${opts(op === 'buy' ? payAccts() : cashAccts(), lastAcc('exp', 'acc', '1102'))}${op === 'buy' ? EQ_OPT : ''}</select>`)}</div>
       ${field(op === 'buy' ? 'ราคาที่ซื้อ' : op === 'reval' ? 'มูลค่าตลาดตอนนี้' : 'ราคาที่ขายได้ (ขายทั้งหมด)', bahtIn('afAmt', null))}
       <div class="xs muted" style="line-height:1.5">${op === 'reval' ? 'สูงขึ้นลงเป็นกำไรจากทรัพย์สิน ต่ำลงลงเป็นขาดทุนจากทรัพย์สิน (ยังไม่ได้ขาย)' : op === 'sell' ? 'มูลค่าตอนนี้ ' + m(a.val) + ' · ส่วนต่างกับราคาขายจะลงเป็นกำไรหรือขาดทุน' : 'ไม่นับเป็นรายจ่าย เงินย้ายไปอยู่ในทรัพย์สิน'}</div>
       <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn primary" data-act="assetDo" data-k="${code}" data-op="${op}">บันทึก</button></div>`);
@@ -933,6 +938,8 @@
         ${U.open.coa ? `<div style="padding-bottom:6px">${C.GROUPS.map((g) => `<button class="list-row" data-act="coaGroup" data-g="${g.g}"><span class="gbadge g${g.g}">${g.g}</span><span style="flex:1"><span style="display:block;font-size:14px">${g.name}</span><span class="xs muted">${ST.accounts.filter((a) => a.g === g.g && !a.hidden).length} บัญชี</span></span><span class="dim">›</span></button>`).join('')}</div>` : ''}
       </div>
       <div class="card flush">
+        <div class="xs muted" style="padding:10px 0 4px">การแสดงผล</div>
+        <button class="list-row" data-act="eco"><span style="flex:1;text-align:left"><span style="display:block;font-size:14px">โหมดประหยัดพลังงาน</span><span class="xs muted">พื้นหลังหยุดนิ่ง ดาวเคราะห์ขยับเมื่อแตะ</span></span><span class="switch ${window.CF_ECO ? 'on' : ''}"></span></button>
         <div class="xs muted" style="padding:10px 0 4px">ความปลอดภัย</div>
         <button class="list-row" data-act="pin"><span style="flex:1;font-size:14px">ล็อกแอปด้วย PIN</span><span class="switch ${ST.settings.pinHash ? 'on' : ''}"></span></button>
         <label class="list-row" style="cursor:default"><span style="flex:1;font-size:14px">เตือนรายการซ้ำภายใน</span><select class="select" style="width:120px;margin:0;height:38px;line-height:38px" data-in="dupMin">${[[0, 'ปิด'], [5, '5 นาที'], [10, '10 นาที'], [30, '30 นาที'], [120, '2 ชั่วโมง']].map(([v, t]) => `<option value="${v}"${Number(ST.settings.dupMinutes) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -1139,6 +1146,12 @@
     goTax: () => { U.accTab = 'tax'; U.taxYear = Number(today.slice(0, 4)); go('acc'); },
     goOpening: () => { U.open.ob = true; go('set'); },
     accTab: (el) => { U.accTab = el.dataset.k; try { localStorage.setItem('cf.accTab', U.accTab); } catch (_) {} render(); },
+    eco: () => {
+      window.CF_ECO = !window.CF_ECO; document.body.classList.toggle('eco', window.CF_ECO);
+      try { localStorage.setItem('cf.eco', window.CF_ECO ? '1' : '0'); } catch (_) {}
+      if (!window.CF_ECO) { if (window.CFSpace && CFSpace.wake) CFSpace.wake(); if (window.CFOrbit && CFOrbit.wake) CFOrbit.wake(1e12); }
+      toast(window.CF_ECO ? 'เปิดโหมดประหยัดพลังงาน' : 'ปิดโหมดประหยัดพลังงาน'); render();
+    },
     debtOpen: (el) => debtOpen(el.dataset.k),
     debtEdit: (el) => debtEdit(el.dataset.k || null),
     dType: (el) => { U.dType = el.dataset.k; document.querySelectorAll('#dType button').forEach((b) => b.classList.toggle('on', b === el)); },

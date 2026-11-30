@@ -517,7 +517,8 @@
   function depDue(st, code, asOf) {
     const i = assetInfo(st, code, asOf); if (i.type !== 'item' || !i.first || !(i.life > 0) || i.val <= 0) return [];
     const per = Math.round(i.cost / i.life), done = aTx(st, code, 'dep').map((t) => t.date.slice(0, 7));
-    const out = []; let ym = i.first.slice(0, 7), left = i.val;
+    // never post depreciation before the app's start date (older wear belongs in the starting value)
+    const sd = (st.settings.startDate || '').slice(0, 7), out = []; let ym = i.first.slice(0, 7) < sd ? sd : i.first.slice(0, 7), left = i.val;
     while (true) {
       const end = monthEnd(ym); if (end > asOf || left <= 0) break;
       if (done.indexOf(ym) < 0) { const amt = Math.min(per, left); out.push({ date: end, amount: amt }); left -= amt; }

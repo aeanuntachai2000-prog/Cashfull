@@ -7,7 +7,7 @@
   const view = document.getElementById('view');
   let W = 0, H = 0, DPR = 1, stars = [], neb = null, shoot = null, nextShoot = 0;
   let warp = null;
-  window.CFSpace = { dx: 0, warp: (ms) => { if (RM) return; warp = { t0: performance.now(), d: ms || 1000 }; } };
+  window.CFSpace = { dx: 0, warp: (ms) => { if (RM) return; warp = { t0: performance.now(), d: ms || 1000 }; if (window.CF_ECO) requestAnimationFrame(draw); }, wake: () => { last = 0; painted = 0; requestAnimationFrame(draw); } };
   const LAYERS = [ // count per 100k px², radius, parallax, drift
     { n: 48, r: [0.4, 0.8], p: 0.04, d: 0.006, a: 0.55 },
     { n: 22, r: [0.7, 1.2], p: 0.12, d: 0.012, a: 0.75 },
@@ -40,7 +40,7 @@
   function hexA(h, a) { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 
   function resize() {
-    DPR = Math.min(2, window.devicePixelRatio || 1);
+    DPR = Math.min(1.5, window.devicePixelRatio || 1); // background stars don't need retina sharpness
     W = cv.clientWidth; H = cv.clientHeight;
     cv.width = W * DPR; cv.height = H * DPR;
     stars = []; seed = 20261129;
@@ -54,11 +54,15 @@
     draw(performance.now());
   }
 
-  let last = 0, drift = 0, sx = 0;
+  let last = 0, drift = 0, sx = 0, painted = 0, lastSc = -1;
   function draw(now) {
+    const sc = view ? view.scrollTop : 0;
+    // ~30 fps when idle; full rate while scrolling, swiping or warping so parallax stays smooth
+    const busy = warp || sc !== lastSc || Math.abs((window.CFSpace.dx || 0) - sx) > 0.5;
+    if (!busy && !RM && now - painted < 32) { if (!document.hidden) requestAnimationFrame(draw); return; }
+    painted = now; lastSc = sc;
     const dt = Math.min(50, now - (last || now)); last = now;
     if (!RM) drift += dt;
-    const sc = view ? view.scrollTop : 0;
     sx += ((window.CFSpace.dx || 0) - sx) * 0.2;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.fillStyle = '#07080D'; ctx.fillRect(0, 0, W, H);
@@ -97,7 +101,7 @@
       }
     }
     ctx.globalAlpha = 1;
-    if (!RM && !document.hidden) requestAnimationFrame(draw);
+    if (!RM && !document.hidden && (!window.CF_ECO || warp)) requestAnimationFrame(draw);
   }
   // hyperspace: stars stretch into streaks rushing out from the centre
   function drawWarp(k, now, ny) {
@@ -128,8 +132,9 @@
     ctx.globalAlpha = 1;
   }
   window.addEventListener('resize', resize);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !RM) { last = 0; requestAnimationFrame(draw); } });
-  if (view && RM) view.addEventListener('scroll', () => draw(performance.now()), { passive: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !RM && !window.CF_ECO) { last = 0; requestAnimationFrame(draw); } });
+  // still background (reduced motion or power saving): repaint only when the page scrolls, for parallax
+  if (view) view.addEventListener('scroll', () => { if (RM || window.CF_ECO) requestAnimationFrame(draw); }, { passive: true });
   if (nextShoot === 0) nextShoot = performance.now() + 3500;
   resize();
   if (!RM) requestAnimationFrame(draw);

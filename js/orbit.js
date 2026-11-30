@@ -28,9 +28,20 @@
       let best = -1, d = 1e9;
       st.hits.forEach((h) => { const dd = Math.hypot(x - h.x, y - h.y); if (dd < h.r + 14 && dd < d) { d = dd; best = h.i; } });
       if (best >= 0) { st.sel = best; renderInfo(st); if (RM) frame(st, performance.now()); }
+      wake(st, 2500);
     });
     cur = st; size(st); renderInfo(st);
-    const loop = (now) => { if (!st.alive) return; if (!document.hidden) frame(st, now); st.raf = requestAnimationFrame(loop); };
+    st.painted = 0;
+    // ~30 fps is plenty for slow orbits and halves the battery/CPU cost on phones
+    // power saving: run only for a short while after mount or a tap, then hold still
+    st.awake = performance.now() + 1800;
+    const loop = (now) => {
+      if (!st.alive) return;
+      if (!document.hidden && now - st.painted >= 32) { st.painted = now; frame(st, now); }
+      if (window.CF_ECO && now > st.awake) { st.raf = 0; return; }
+      st.raf = requestAnimationFrame(loop);
+    };
+    st.loop = loop;
     if (RM) frame(st, performance.now()); else st.raf = requestAnimationFrame(loop);
   }
   function unmount() { if (!cur) return; cur.alive = false; cancelAnimationFrame(cur.raf); cur.ro.disconnect(); cur.cv.removeEventListener('click', cur.onClick); cur = null; }
@@ -57,10 +68,10 @@
     g.addColorStop(0, 'rgba(255,178,96,.26)'); g.addColorStop(0.18, 'rgba(255,150,70,.13)'); g.addColorStop(0.45, 'rgba(232,120,50,.05)'); g.addColorStop(1, 'rgba(232,120,50,0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 5.5 * pulse, 0, 6.283); ctx.fill();
     // living corona: many faint wavy layers stacked -> soft, flowing edge (no hard rays)
-    const L = 18;
+    const L = 14;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (let j = L - 1; j >= 0; j--) {
-      const f = j / (L - 1), base = R * (1.05 + f * 1.25) * pulse, amp = 0.03 + f * 0.13, N = 56;
+      const f = j / (L - 1), base = R * (1.05 + f * 1.25) * pulse, amp = 0.03 + f * 0.13, N = 44;
       ctx.beginPath();
       for (let i = 0; i <= N; i++) {
         const a2 = i / N * 6.283;
@@ -69,7 +80,7 @@
         if (i) ctx.lineTo(x + Math.cos(a2) * r, y + Math.sin(a2) * r); else ctx.moveTo(x + Math.cos(a2) * r, y + Math.sin(a2) * r);
       }
       ctx.closePath();
-      const al = 0.045 * (1 - f) + 0.007;
+      const al = 0.056 * (1 - f) + 0.009;
       ctx.fillStyle = `rgba(${255},${Math.round(215 - f * 80)},${Math.round(150 - f * 90)},${al.toFixed(3)})`;
       ctx.fill();
     }
@@ -183,5 +194,6 @@
     });
     if (!sunDone) drawSun(ctx, cx, cy, sunR, t, st.data.inc, st.data.hide);
   }
-  window.CFOrbit = { mount, unmount };
+  function wake(st, ms) { if (!st || RM || !st.alive) return; st.awake = Math.max(st.awake || 0, performance.now() + (ms || 2500)); if (!st.raf) st.raf = requestAnimationFrame(st.loop); }
+  window.CFOrbit = { mount, unmount, wake: (ms) => wake(cur, ms) };
 })();

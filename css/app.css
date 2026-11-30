@@ -256,3 +256,4 @@ input,select{-webkit-appearance:none;appearance:none}
 .chart .yl{font-size:8px;fill:#6B7280}
 .dfopt{border:1px solid var(--line);padding:10px 12px}.dfopt.on{border-color:var(--green);background:var(--green-bg)}
 .intbtn{background:none;border:0;padding:0;color:inherit;text-align:left;font:inherit}.intbtn:active{opacity:.6}
+body.eco [class*="lg-"],body.eco .lg{animation-play-state:paused!important}
