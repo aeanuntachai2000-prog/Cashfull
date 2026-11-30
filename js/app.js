@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.5.12';
+  const VERSION = '1.5.13';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CU = {}; let lastScreen = null;
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -649,7 +649,7 @@
       <div class="grid2"><button class="btn sm" data-act="debtEdit">+ เพิ่มหนี้</button><button class="btn sm primary" data-act="debtPlan">แผนปลดหนี้</button></div>
       ${cards}`;
   }
-  const bahtIn = (id, val, ph) => `<input class="input n" id="${id}" inputmode="decimal" placeholder="${ph || '0.00'}" value="${val != null && val !== '' ? (val / 100).toFixed(2).replace(/\.00$/, '') : ''}" ${id.startsWith('dp') ? 'data-in="dpCalc"' : ''}>`;
+  const bahtIn = (id, val, ph) => `<input class="input n" id="${id}" inputmode="decimal" placeholder="${ph || '0.00'}" value="${val != null && val !== '' ? (val / 100).toFixed(2).replace(/\.00$/, '') : ''}" ${id.startsWith('dp') ? 'data-in="dpCalc"' : id.startsWith('df') ? 'data-in="dfCalc"' : ''}>`;
   const sat = (id) => { const v = ($('#' + id) || {}).value; if (v == null || String(v).trim() === '') return null; const n = Number(String(v).replace(/[,\s]/g, '')); return isFinite(n) ? C.toSatang(n) : NaN; };
   function debtOpen(code) {
     const d = C.debts(ST, today).find((x) => x.code === code); if (!d) return;
@@ -664,6 +664,7 @@
         ${d.limit ? `<div class="kv"><span>วงเงิน / ใช้ได้อีก</span><span class="n">${m(d.limit)} / ${m(Math.max(0, d.limit - d.bal))}</span></div>` : ''}</div>
       <div class="grid2"><button class="btn primary" data-act="debtPay" data-k="${code}">ชำระหนี้</button>
       ${d.type === 'later' ? `<button class="btn" data-act="debtSpend" data-k="${code}">ซื้อของ (จ่ายทีหลัง)</button>` : `<button class="btn" data-act="debtDraw" data-k="${code}">กดเงินเพิ่ม</button>`}</div>
+      <button class="btn sm" style="border-style:dashed" data-act="debtFix" data-k="${code}">ปรับยอดให้ตรงกับยอดจริง</button>
       <div class="small muted" style="margin-top:4px">ความเคลื่อนไหวล่าสุด</div>
       <div class="col" style="gap:0">${rows || '<div class="small muted">ยังไม่มีรายการ</div>'}</div>`);
   }
@@ -731,6 +732,28 @@
       ${field('จ่ายหนี้ได้เดือนละ (ขั้นต่ำรวม ' + m(minSum) + ')', `<input class="input n" id="plAmt" inputmode="decimal" data-in="plAmt" value="${(U.planAmt / 100).toFixed(0)}">`)}
       <div class="seg" style="grid-template-columns:1fr 1fr">${[['rate', 'โปะดอกสูงก่อน'], ['small', 'ปิดก้อนเล็กก่อน']].map(([k, t]) => `<button class="${U.planM === k ? 'on' : ''}" data-act="planM" data-k="${k}">${t}</button>`).join('')}</div>
       ${body}`);
+  }
+  // reconcile a debt to the lender's real balance
+  function debtFixSheet(code) {
+    const d = C.acct(ST, code), bal = C.balance(ST, code, null, today);
+    sheet(`<h3>ปรับยอด ${esc(d.name)}</h3>
+      <div class="kv"><span>ยอดในแอปตอนนี้</span><span class="n neg">${m(bal)}</span></div>
+      ${field('ยอดหนี้จริงตอนนี้ (ดูจากแอปเจ้าหนี้)', bahtIn('dfReal', null, 'เช่น 23,150.50'))}
+      <div class="col" id="dfOut" style="gap:8px"></div>
+      <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn primary" data-act="debtFixSave" data-k="${code}">บันทึก</button></div>`);
+    U.dfCode = code; U.dfWhy = null; dfCalc();
+  }
+  function dfCalc() {
+    const out = $('#dfOut'); if (!out) return;
+    const real = sat('dfReal'), bal = C.balance(ST, U.dfCode, null, today);
+    if (real == null || Number.isNaN(real)) { out.innerHTML = '<div class="small muted">ใส่ยอดจริงเพื่อดูส่วนต่าง</div>'; return; }
+    const diff = real - bal;
+    if (!diff) { out.innerHTML = '<div class="ok" style="padding:10px 14px">ยอดตรงกันแล้ว</div>'; return; }
+    if (!U.dfWhy || (diff < 0 && U.dfWhy === 'int')) U.dfWhy = diff > 0 ? 'int' : 'ob';
+    const opt = (k, t, sub) => `<button class="card col dfopt ${U.dfWhy === k ? 'on' : ''}" data-act="dfWhy" data-k="${k}" style="gap:2px;text-align:left;width:100%;color:inherit"><span style="font-weight:600;font-size:14px">${t}</span><span class="xs muted" style="line-height:1.5">${sub}</span></button>`;
+    out.innerHTML = `<div class="kv b"><span>ส่วนต่าง</span><span class="n ${diff > 0 ? 'neg' : 'pos'}">${diff > 0 ? '+' : '−'}${m(Math.abs(diff))}</span></div>
+      ${diff > 0 ? opt('int', 'เป็นดอกเบี้ย / ค่าธรรมเนียม', 'บันทึกเป็นรายจ่ายดอกเบี้ยวันนี้ ยอดหนี้เพิ่มขึ้น ' + m(diff)) : `<div class="xs muted" style="line-height:1.5">ยอดจริงน้อยกว่าในแอป ถ้าลืมบันทึกการผ่อนงวดไหน ให้กด "ชำระหนี้" ย้อนหลังแทน จะได้ประวัติครบ</div>`}
+      ${opt('ob', 'แก้ยอดยกมาให้ถูก', 'ใช้เมื่อยอดตั้งต้นผิดมาตั้งแต่แรก แก้ยอด ณ ' + C.thDate(C.obInfo(ST).date) + ' ไม่สร้างรายการใหม่')}`;
   }
   const SAMPLE_DEBTS = [
     ['Easy cash', 'loan', 25, 1, 9330.6, 59943, 0], ['SPayLater', 'later', 25, 5, 4082.57, 10332.3, 0], ['SPayLater Xtra', 'loan', 25, 5, 1066.61, 5122.81, 0],
@@ -1032,6 +1055,26 @@
       persist(); toast('ใส่หนี้ตัวอย่างแล้ว'); render();
     },
     debtPay: (el) => debtPaySheet(el.dataset.k),
+    debtFix: (el) => debtFixSheet(el.dataset.k),
+    dfWhy: (el) => { U.dfWhy = el.dataset.k; dfCalc(); },
+    debtFixSave: (el) => {
+      const code = el.dataset.k, real = sat('dfReal');
+      if (real == null || Number.isNaN(real) || real < 0) { toast('ใส่ยอดจริง'); return; }
+      const diff = real - C.balance(ST, code, null, today);
+      if (!diff) { closeSheet(); toast('ยอดตรงกันแล้ว'); return; }
+      try {
+        if (U.dfWhy === 'int' && diff > 0) {
+          const t = C.saveTxn(ST, 'exp', { date: today, name: 'ปรับยอด ' + C.accName(ST, code) + ' (ดอกเบี้ย/ค่าธรรมเนียม)', cat: '5180', acc: code, amount: diff });
+          persist(); closeSheet(); okPop('ปรับยอดแล้ว', t.no);
+        } else {
+          const o = C.obInfo(ST), start = (o.bal[code] || 0) + diff;
+          if (start < 0) { toast('ยอดยกมาจะติดลบ ลองบันทึกการชำระย้อนหลังแทน'); return; }
+          C.saveDebt(ST, code, C.accName(ST, code), C.acct(ST, code).debt, start);
+          persist(); closeSheet(); toast('แก้ยอดยกมาแล้ว');
+        }
+        render();
+      } catch (e) { toast(e.message); }
+    },
     debtPaySave: (el) => {
       const amount = sat('dpAmt'), after = sat('dpAfter'), date = $('#dpDate').value, acc = $('#dpAcc').value, id = el.dataset.id || null;
       if (!(amount > 0)) { toast('ใส่ยอดที่จ่าย'); return; }
@@ -1193,9 +1236,10 @@
     splitAmt: (v, el) => { E.splits[Number(el.dataset.i)].amt = v.replace(/[^0-9.]/g, ''); entryRefresh(); },
     obDate: () => {},
     dpCalc: () => dpCalc(),
+    dfCalc: () => dfCalc(),
     plAmt: (v) => { const n = Number(String(v).replace(/[,\s]/g, '')); if (isFinite(n) && n >= 0) { U.planAmt = Math.round(n * 100); const y = $('#sheet .sheet').scrollTop; debtPlanSheet(); $('#sheet .sheet').scrollTop = y; } }
   };
-  const LIVE = { eName: 1, eWht: 1, eSs: 1, eOt: 1, dedAmt: 1, splitAmt: 1, dpCalc: 1 }; // handled on 'input'
+  const LIVE = { eName: 1, eWht: 1, eSs: 1, eOt: 1, dedAmt: 1, splitAmt: 1, dpCalc: 1, dfCalc: 1 }; // handled on 'input'
   document.addEventListener('input', (e) => { const el = e.target.closest('[data-in]'); if (el && LIVE[el.dataset.in]) I[el.dataset.in](el.value, el, e); });
   document.addEventListener('change', (e) => {
     const el = e.target.closest('[data-in]');
