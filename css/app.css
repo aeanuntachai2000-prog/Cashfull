@@ -254,3 +254,4 @@ input,select{-webkit-appearance:none;appearance:none}
 .slip{gap:8px;padding:12px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
 .slipsum{border-top:1px solid var(--line);padding-top:6px}
 .chart .yl{font-size:8px;fill:#6B7280}
+.dfopt{border:1px solid var(--line);padding:10px 12px}.dfopt.on{border-color:var(--green);background:var(--green-bg)}
