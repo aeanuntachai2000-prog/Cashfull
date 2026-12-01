@@ -57,7 +57,17 @@
     const chg = !p.prev ? '<span class="muted">ไม่มีเดือนก่อน</span>' : d === 0 ? '<span class="muted">เท่าเดือนก่อน</span>'
       : `<span style="color:${d > 0 ? 'var(--red-t)' : 'var(--green-t)'}">${d > 0 ? '+' : '−'}${pct === null ? '' : Math.abs(pct) + '%'} จากเดือนก่อน</span>`;
     st.info.innerHTML = `<span class="sw" style="background:${p.color};width:10px;height:10px;border-radius:5px"></span><span style="font-weight:500">${esc(p.name)}</span>
-      <span class="n">${hide ? '••••' : fmt(p.v)}</span><span class="muted n">${Math.round(p.share * 100)}%</span><span class="xs" style="margin-left:auto">${hide ? '' : chg}</span>`;
+      <span class="n">${hide ? '••••' : fmt(p.v)}</span><span class="muted n">${p.budget > 0 && !hide ? '/ งบ ' + fmt(p.budget) : Math.round(p.share * 100) + '%'}</span><span class="xs" style="margin-left:auto">${hide ? '' : chg}</span>`;
+  }
+  // thin gauge around a planet: how much of its monthly budget is used
+  function drawBudget(ctx, q, t) {
+    const u = q.p.v / q.p.budget, R = q.r + Math.max(4, q.r * 0.28), a0 = -Math.PI / 2;
+    const col = u >= 1 ? '#FF5A5A' : u >= 0.8 ? '#FFB547' : '#4BE3A6';
+    ctx.lineCap = 'round'; ctx.lineWidth = Math.max(2, q.r * 0.12);
+    ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.beginPath(); ctx.arc(q.x, q.y, R, 0, 6.283); ctx.stroke();
+    ctx.strokeStyle = col; ctx.globalAlpha = u >= 1 ? 0.75 + 0.25 * Math.sin(t / 300) : 1;
+    ctx.beginPath(); ctx.arc(q.x, q.y, R, a0, a0 + 6.283 * Math.min(1, u)); ctx.stroke(); ctx.globalAlpha = 1;
+    if (u >= 1) { ctx.fillStyle = 'rgba(255,60,60,.22)'; ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, 6.283); ctx.fill(); }
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -189,6 +199,7 @@
       if (q.p.ring) drawRing(ctx, q.x, q.y, q.r, q.p.color, false);
       drawPlanet(ctx, q.p, q.x, q.y, q.r, q.lx, q.ly, q.dim, t);
       if (q.p.ring) drawRing(ctx, q.x, q.y, q.r, q.p.color, true);
+      if (q.p.budget > 0) drawBudget(ctx, q, t);
       label(q);
       st.hits.push({ i: q.i, x: q.x, y: q.y, r: q.r });
     });

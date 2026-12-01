@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.6.5';
+  const VERSION = '1.7.1';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
@@ -172,7 +172,8 @@
       if (cv) {
         const ms = U.month + '-01', me = C.monthEnd(U.month), pm = C.shiftMonth(U.month, -1);
         const prev = {}; C.expenseByCat(ST, pm + '-01', C.monthEnd(pm)).forEach((c) => { prev[c.code] = c.v; });
-        const cats = C.expenseByCat(ST, ms, me).map((c) => ({ name: c.name, v: c.v, prev: prev[c.code] || 0 }));
+        const bud = ST.budgets || {};
+        const cats = C.expenseByCat(ST, ms, me).map((c) => ({ name: c.name, v: c.v, prev: prev[c.code] || 0, budget: bud[c.code] || 0 }));
         CFOrbit.mount(cv, $('#orbitInfo'), { inc: C.periodTotals(ST, ms, me).inc, cats: cats, hide: U.hide });
       } else CFOrbit.unmount();
     }
@@ -431,7 +432,7 @@
     let fields = field('วันที่', dateIn('eDate', E.date)) +
       field('ชื่อรายการ', `<input class="input" data-in="eName" value="${esc(E.name)}" placeholder="${k === 'inc' ? 'เงินเดือน' : k === 'tr' ? 'ถอนเงิน' : 'ข้าวมันไก่'}" autocomplete="off" enterkeyhint="done">`);
     if (k === 'exp') {
-      if (!E.split) fields += field('หมวด', `<select class="select" id="eCat" data-in="eCat">${opts(expCats(), E.cat)}</select>`);
+      if (!E.split) fields += field('หมวด', `<select class="select" id="eCat" data-in="eCat">${opts(expCats(), E.cat)}</select><div class="xs budhint" id="budHint"></div>`);
       fields += field('จ่ายจาก', `<select class="select" id="eAcc" data-in="eAcc">${opts(payAccts(), E.acc)}</select>`);
     } else if (k === 'inc') {
       fields += field('หมวด', `<select class="select" id="eCat" data-in="eCat">${opts(incCats(), E.cat)}</select>`);
@@ -485,6 +486,19 @@
       const ss = $('#splitSum'), sr = $('#splitRem');
       if (ss) ss.textContent = 'แยกแล้ว ' + C.fmt(sum) + ' จาก ' + C.fmt(bill);
       if (sr) { sr.textContent = rem === 0 ? 'ครบแล้ว ✓' : rem > 0 ? 'เหลือ ' + C.fmt(rem) : 'เกิน ' + C.fmt(-rem); sr.style.color = rem === 0 ? 'var(--green-t)' : 'var(--amber-t)'; }
+    }
+    // budget hint under the expense category
+    const bh = $('#budHint');
+    if (bh) {
+      const b = (ST.budgets || {})[E.cat] || 0;
+      if (!b || E.kind !== 'exp') bh.innerHTML = '';
+      else {
+        const ym = E.date.slice(0, 7); let u = budgetUse(ym)[E.cat] || 0;
+        if (E.editId) { const o = ST.txns.find((x) => x.id === E.editId); if (o && !o.void && o.date.slice(0, 7) === ym) u -= o.lines.filter((l) => l.a === E.cat).reduce((a, l) => a + l.dr - l.cr, 0); }
+        const left = b - u, after = left - S(E.amount);
+        bh.innerHTML = after < 0 ? `<span class="neg">งบ${esc(C.accName(ST, E.cat))}เดือนนี้เหลือ ${C.fmt(Math.max(0, left))} · บันทึกแล้วจะเกินงบ ${C.fmt(-after)}</span>`
+          : `<span class="muted">งบ${esc(C.accName(ST, E.cat))}เดือนนี้เหลือ ${C.fmt(left)}${S(E.amount) ? ' · หลังบันทึกเหลือ ' + C.fmt(after) : ''}</span>`;
+      }
     }
     // payslip: auto social security + net summary
     if (E.kind === 'inc' && is401()) {
@@ -540,7 +554,7 @@
 
   // ----- accounts -----
   SCREENS.acc = function () {
-    const tabs = [['journal', 'สมุดรายวัน'], ['ledger', 'แยกประเภท'], ['trial', 'งบทดลอง'], ['bs', 'งบดุล'], ['debt', 'หนี้'], ['asset', 'ทรัพย์สิน'], ['tax', 'ภาษี']]
+    const tabs = [['journal', 'สมุดรายวัน'], ['ledger', 'แยกประเภท'], ['trial', 'งบทดลอง'], ['bs', 'งบดุล'], ['budget', 'งบประมาณ'], ['debt', 'หนี้'], ['asset', 'ทรัพย์สิน'], ['tax', 'ภาษี']]
       .map(([k, t]) => `<button class="${U.accTab === k ? 'on' : ''}" data-act="accTab" data-k="${k}">${t}</button>`).join('').repeat(3);
     const range = `<div class="grid2">${field('ตั้งแต่วันที่', dateIn('from', U.from))}${field('ถึงวันที่', dateIn('to', U.to))}</div>`;
     let body = '';
@@ -550,6 +564,7 @@
     if (U.accTab === 'bs') body = bsView();
     if (U.accTab === 'tax') body = taxView();
     if (U.accTab === 'debt') body = debtView();
+    if (U.accTab === 'budget') body = budgetView();
     if (U.accTab === 'asset') body = assetView();
     return `<div class="page"><div class="h1">บัญชี</div><div class="chips" id="accChips">${tabs}</div>${body}</div>`;
   };
@@ -612,6 +627,50 @@
       <div class="${b.ok ? 'ok' : 'bad'} row sb" style="padding:10px 14px"><span>ทรัพย์สินสุทธิ</span><span class="n" style="font-weight:600">${m(b.net)}</span></div>`;
   }
 
+
+  // ----- budgets (monthly, per expense category; ST.budgets = {code: satang}) -----
+  function budgetUse(ym) {
+    const used = {}; C.expenseByCat(ST, ym + '-01', C.monthEnd(ym)).forEach((c) => { used[c.code] = c.v; }); return used;
+  }
+  function budgetView() {
+    const B = ST.budgets || {}, ym = U.month, used = budgetUse(ym), codes = Object.keys(B).filter((c) => B[c] > 0 && C.acct(ST, c));
+    const last = Number(C.monthEnd(ym).slice(8)), isNow = ym === today.slice(0, 7), day = isNow ? Number(today.slice(8)) : ym < today.slice(0, 7) ? last : 0;
+    const daysLeft = isNow ? last - day + 1 : 0, pace = day / last;
+    const nav = `<div class="monthbar"><button data-act="month" data-k="-1" aria-label="เดือนก่อน">‹</button><span>${C.thMonth(ym)}</span><button data-act="month" data-k="1" aria-label="เดือนถัดไป">›</button></div>`;
+    if (!codes.length) return nav + `<div class="card col" style="gap:10px;text-align:center;padding:22px 16px">
+      <div style="font-size:15px;font-weight:600">ยังไม่ได้ตั้งงบประมาณ</div>
+      <div class="small muted" style="line-height:1.6">ตั้งงบรายหมวดต่อเดือน เช่น อาหาร 6,000 แล้วดูได้ว่าใช้ไปเท่าไหร่ ใกล้เกินเมื่อไหร่ ดาวเคราะห์ในหน้าหลักจะมีวงบอกด้วย</div>
+      <button class="btn primary" data-act="budEdit">+ ตั้งงบหมวดแรก</button></div>`;
+    const tb = codes.reduce((a, c) => a + B[c], 0), tu = codes.reduce((a, c) => a + (used[c] || 0), 0);
+    const outside = Object.keys(used).filter((c) => !(B[c] > 0)).reduce((a, c) => a + used[c], 0);
+    const rows = codes.map((c) => ({ c, b: B[c], u: used[c] || 0 })).sort((x, y) => y.u / y.b - x.u / x.b).map((r) => {
+      const pct = r.u / r.b, col = pct >= 1 ? 'var(--red)' : pct >= 0.8 ? '#E8A33C' : 'var(--green)', left = r.b - r.u;
+      const note = left < 0 ? `<span class="neg">เกิน ${m(-left)}</span>` : isNow && daysLeft > 0 ? `เหลือ ${m(left)} · ใช้ได้วันละ ${m(Math.floor(left / daysLeft))}` : `เหลือ ${m(left)}`;
+      const fast = isNow && pct < 1 && pct > pace + 0.15 ? ' <span style="color:#E8A33C">· ใช้เร็วกว่าแผน</span>' : '';
+      return `<button class="card col debtc" data-act="budEdit" data-k="${r.c}">
+        <div class="row sb"><span style="font-weight:600;font-size:15px">${esc(C.accName(ST, r.c))}</span><span class="n small"><b>${m(r.u)}</b> <span class="muted">/ ${m(r.b)}</span></span></div>
+        <div class="ubar" style="position:relative;height:7px"><i style="width:${Math.min(100, pct * 100).toFixed(1)}%;background:${col}"></i>${day && day < last ? `<span class="pace" style="left:${(pace * 100).toFixed(1)}%"></span>` : ''}</div>
+        <div class="xs muted">${note}${fast}</div></button>`;
+    }).join('');
+    const un = Object.keys(used).filter((c) => !(B[c] > 0)).sort((a, b) => used[b] - used[a]).map((c) => `<button class="kv" style="width:100%;border:0;background:none;color:inherit;text-align:left" data-act="budEdit" data-k="${c}"><span>${esc(C.accName(ST, c))}</span><span class="n">${m(used[c])} <span class="xs" style="color:var(--green-t)">ตั้งงบ ›</span></span></button>`).join('');
+    return nav + `<div class="card col" style="gap:6px">
+        <div class="row sb"><span class="small muted">ใช้ไปแล้ว</span><span class="small muted">งบรวม ${m(tb)}</span></div>
+        <div class="big n ${tu > tb ? 'neg' : ''}">${m(tu)}</div>
+        <div class="ubar" style="position:relative;height:9px"><i style="width:${Math.min(100, tu / tb * 100).toFixed(1)}%;background:${tu > tb ? 'var(--red)' : tu / tb >= 0.8 ? '#E8A33C' : 'var(--green)'}"></i>${day && day < last ? `<span class="pace" style="left:${(pace * 100).toFixed(1)}%"></span>` : ''}</div>
+        <div class="xs muted">${tu > tb ? '<span class="neg">เกินงบรวม ' + m(tu - tb) + '</span>' : 'เหลือ ' + m(tb - tu)}${outside ? ' · รายจ่ายนอกงบ ' + m(outside) : ''}${day && day < last ? ' · เส้นขาว = ผ่านเดือนไป ' + Math.round(pace * 100) + '%' : ''}</div></div>
+      <button class="btn sm" data-act="budEdit">+ ตั้งงบหมวดอื่น</button>${rows}
+      ${un ? `<div class="card col" style="gap:0"><div class="small muted" style="margin-bottom:4px">ยังไม่ได้ตั้งงบ</div>${un}</div>` : ''}`;
+  }
+  function budEdit(code) {
+    const B = ST.budgets || {}, cats = expCats().filter((a) => !a.sys || a.code === '5180');
+    const c = code || (cats.find((a) => !(B[a.code] > 0)) || cats[0] || {}).code;
+    let avg = 0; for (let i = 1; i <= 3; i++) { const ym = C.shiftMonth(today.slice(0, 7), -i); avg += budgetUse(ym)[c] || 0; } avg = Math.round(avg / 3 / 10000) * 10000;
+    sheet(`<h3>${B[c] > 0 ? 'แก้งบ' : 'ตั้งงบ'}ต่อเดือน</h3>
+      ${field('หมวด', `<select class="select" id="bCat" data-in="bCat">${opts(cats, c)}</select>`)}
+      ${field('งบต่อเดือน', bahtIn('bAmt', B[c] || null, 'เช่น 6000'))}
+      <div class="xs muted" id="bAvg" style="line-height:1.5">${avg ? 'เฉลี่ย 3 เดือนก่อน ' + m(avg) + ' · <button class="link" data-act="budAvg" data-v="' + avg + '" style="color:var(--green-t)">ใช้ตัวเลขนี้</button>' : 'ใช้เป็นงบเดิมทุกเดือน แก้ได้ตลอด'}</div>
+      <div class="grid2">${B[c] > 0 ? `<button class="btn" style="color:var(--red-t)" data-act="budDel" data-k="${c}">ลบงบหมวดนี้</button>` : '<button class="btn" data-act="closeSheet">ยกเลิก</button>'}<button class="btn primary" data-act="budSave">บันทึก</button></div>`);
+  }
   // ----- debts -----
   function dueInfo(d) {
     if (!d.due) return { cls: 'muted', txt: '' };
@@ -928,46 +987,50 @@
 
   // ----- settings -----
   const CHEV = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+  // settings: small line icons (24x24 stroke paths)
+  const SI = {
+    flag: 'M5 21V4h11l-1.5 4L16 12H5', tree: 'M4 5h6v4H4zM14 15h6v4h-6zM14 5h6v4h-6zM7 9v8h7M7 13h7', copy: 'M8 8h11v11H8zM5 16V5h11',
+    leaf: 'M5 19c0-8 6-14 14-14 0 8-6 14-14 14zM5 19l7-7', spark: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', play: 'M8 5l11 7-11 7z',
+    lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3', up: 'M12 16V4M7 9l5-5 5 5M5 20h14', down: 'M12 4v12M7 11l5 5 5-5M5 20h14',
+    file: 'M7 3h7l5 5v13H7zM14 3v5h5', save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', back: 'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',
+    trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'
+  };
+  const sIco = (k, c) => `<span class="sico" style="background:${c}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${SI[k]}"/></svg></span>`;
+  const sRow = (o) => `<${o.tag || 'button'} class="list-row srow"${o.act ? ` data-act="${o.act}"` : ''}${o.k ? ` data-k="${o.k}"` : ''}${o.tag === 'label' ? ' style="cursor:default"' : ''}>${sIco(o.ico, o.col)}<span style="flex:1;text-align:left;min-width:0"><span style="display:block;font-size:14px${o.danger ? ';color:var(--red-t)' : ''}">${o.t}</span>${o.sub ? `<span class="xs muted">${o.sub}</span>` : ''}</span>${o.right == null ? '<span class="dim">›</span>' : o.right}</${o.tag || 'button'}>`;
+  const sSec = (title, body, note) => `<div class="ssec">${title}</div><div class="card flush scard">${body}</div>${note ? `<div class="xs muted snote">${note}</div>` : ''}`;
   SCREENS.set = function () {
-    const ob = C.openingOf(ST), obAccts = ST.accounts.filter((a) => (a.g === 1 && a.sys !== 'wht') || a.g === 2);
-    const obTotal = obAccts.reduce((s, a) => s + (a.g === 1 ? 1 : -1) * (ob[a.code] || 0), 0);
-    const lb = ST.settings.lastBackup;
+    const ob = C.openingOf(ST), obAccts = ST.accounts.filter((a) => (a.g === 1 && a.sys !== 'wht' && !a.hold) || a.g === 2);
+    const obTotal = obAccts.reduce((s2, a) => s2 + (a.g === 1 ? 1 : -1) * (ob[a.code] || 0), 0);
+    const lb = ST.settings.lastBackup, days = lb ? Math.floor((Date.now() - lb) / 864e5) : null;
+    const sel = (key, w, list, cur) => `<select class="select" style="width:${w}px;margin:0;height:36px;line-height:36px" data-in="${key}">${list.map(([v, t]) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+    const chev = (k) => `<span class="dim" style="transition:transform .2s;transform:rotate(${U.open[k] ? 90 : 0}deg)">›</span>`;
     return `<div class="page"><div class="h1">ตั้งค่า</div>
-      <div class="card" style="padding:0 14px">
-        <button class="acc-h ${U.open.ob ? 'open' : ''}" data-act="toggleOpen" data-k="ob" aria-expanded="${U.open.ob}"><span><span style="display:block;font-size:15px;font-weight:500">ยอดยกมา</span><span class="xs muted">เริ่มใช้ ${C.thDate(ST.settings.startDate, true)} · รวม ${m(obTotal, { dec: 2 })}</span></span>${CHEV}</button>
-        ${U.open.ob ? `<div class="col" style="padding-bottom:14px;gap:10px">${field('วันที่เริ่มใช้', dateIn('obDate', ST.settings.startDate))}
+      ${sSec('บัญชีและข้อมูลตั้งต้น',
+        sRow({ ico: 'flag', col: '#2F9E74', t: 'ยอดยกมา', sub: `เริ่มใช้ ${C.thDate(ST.settings.startDate, true)} · สุทธิ ${m(obTotal, { dec: 2 })}`, act: 'toggleOpen', k: 'ob', right: chev('ob') })
+        + (U.open.ob ? `<div class="col" style="padding:4px 0 14px;gap:10px">${field('วันที่เริ่มใช้', dateIn('obDate', ST.settings.startDate))}
           ${obAccts.map((a) => field(`${esc(a.name)}${a.g === 2 ? ' (ยอดหนี้)' : ''}`, `<input class="input n" inputmode="decimal" data-ob="${a.code}" value="${ob[a.code] ? ob[a.code] / 100 : ''}" placeholder="0">`)).join('')}
           <div class="xs muted">ลงคู่กับบัญชี ทุน (ส่วนของเจ้าของ) ให้อัตโนมัติ</div>
-          <button class="btn primary" data-act="saveOpening">บันทึกยอดยกมา</button></div>` : ''}
-      </div>
-      <div class="card" style="padding:0 14px">
-        <button class="acc-h ${U.open.coa ? 'open' : ''}" data-act="toggleOpen" data-k="coa" aria-expanded="${U.open.coa}"><span><span style="display:block;font-size:15px;font-weight:500">ผังบัญชี</span><span class="xs muted">5 หมวด · เพิ่ม แก้ชื่อ เลขที่ ซ่อนบัญชี</span></span>${CHEV}</button>
-        ${U.open.coa ? `<div style="padding-bottom:6px">${C.GROUPS.map((g) => `<button class="list-row" data-act="coaGroup" data-g="${g.g}"><span class="gbadge g${g.g}">${g.g}</span><span style="flex:1"><span style="display:block;font-size:14px">${g.name}</span><span class="xs muted">${ST.accounts.filter((a) => a.g === g.g && !a.hidden).length} บัญชี</span></span><span class="dim">›</span></button>`).join('')}</div>` : ''}
-      </div>
-      <div class="card flush">
-        <div class="xs muted" style="padding:10px 0 4px">การแสดงผล</div>
-        <button class="list-row" data-act="eco"><span style="flex:1;text-align:left"><span style="display:block;font-size:14px">โหมดประหยัดพลังงาน</span><span class="xs muted">พื้นหลังหยุดนิ่ง ดาวเคราะห์ขยับเมื่อแตะ</span></span><span class="switch ${window.CF_ECO ? 'on' : ''}"></span></button>
-        <div class="xs muted" style="padding:10px 0 4px">ความปลอดภัย</div>
-        <button class="list-row" data-act="pin"><span style="flex:1;font-size:14px">ล็อกแอปด้วย PIN</span><span class="switch ${ST.settings.pinHash ? 'on' : ''}"></span></button>
-        <label class="list-row" style="cursor:default"><span style="flex:1;font-size:14px">เตือนรายการซ้ำภายใน</span><select class="select" style="width:120px;margin:0;height:38px;line-height:38px" data-in="dupMin">${[[0, 'ปิด'], [5, '5 นาที'], [10, '10 นาที'], [30, '30 นาที'], [120, '2 ชั่วโมง']].map(([v, t]) => `<option value="${v}"${Number(ST.settings.dupMinutes) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-      </div>
-      <div class="card flush">
-        <div class="xs muted" style="padding:10px 0 4px">Excel</div>
-        <button class="list-row" data-act="xlImport"><span style="flex:1"><span style="display:block;font-size:14px">นำเข้ารายการจาก Excel / CSV</span><span class="xs muted">ใช้ชีต "รายการ" ในแม่แบบ</span></span><span class="dim">›</span></button>
-        <button class="list-row" data-act="xlExport"><span style="flex:1"><span style="display:block;font-size:14px">ส่งออกเป็น Excel</span><span class="xs muted">ได้ไฟล์รูปแบบเดียวกับแม่แบบ แก้แล้วนำเข้ากลับได้</span></span><span class="dim">›</span></button>
-        <button class="list-row" data-act="xlTemplate"><span style="flex:1;font-size:14px">ดาวน์โหลดแม่แบบเปล่า</span><span class="dim">›</span></button>
-      </div>
-      <div class="card flush">
-        <div class="xs muted" style="padding:10px 0 4px">ข้อมูล · เก็บในเครื่องนี้เท่านั้น</div>
-        <button class="list-row" data-act="backup"><span style="flex:1"><span style="display:block;font-size:14px">สำรองข้อมูลเป็นไฟล์</span><span class="xs muted">${lb ? 'ล่าสุด ' + new Date(lb).toLocaleDateString('th-TH') : 'ยังไม่เคยสำรอง'}</span></span><span class="dim">›</span></button>
-        <button class="list-row" data-act="restore"><span style="flex:1;font-size:14px">กู้คืนจากไฟล์</span><span class="dim">›</span></button>
-        <button class="list-row" data-act="wipe"><span style="flex:1;font-size:14px;color:var(--red-t)">ล้างข้อมูลทั้งหมด</span><span class="dim">›</span></button>
-      </div>
-      <div class="card flush">
-        <button class="list-row" data-act="replaySplash"><span style="flex:1;font-size:14px">ดูหน้าเปิดแอปอีกครั้ง</span><span class="dim">›</span></button>
-        <label class="list-row" style="cursor:default"><span style="flex:1;font-size:14px">ทดลองลูกเล่นโลโก้</span><select class="select" style="width:150px;margin:0;height:38px;line-height:38px" data-in="fxDemo">${[['', 'ตามจริง'], ['moon', 'เที่ยงคืน'], ['pay', 'วันเงินเดือนออก'], ['newyear', 'ปีใหม่'], ['songkran', 'สงกรานต์'], ['warn', 'ใช้เกินรายรับ']].map(([v, t]) => `<option value="${v}"${(U.fxDemo || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-        <div class="list-row" style="cursor:default">${LOGO}<span style="flex:1"><span style="display:block;font-size:14px">Cashfull</span><span class="xs muted">เวอร์ชัน ${VERSION} · ${C.live(ST).length} รายการ</span></span></div>
-      </div>
+          <button class="btn primary" data-act="saveOpening">บันทึกยอดยกมา</button></div>` : '')
+        + sRow({ ico: 'tree', col: '#5B6CFF', t: 'ผังบัญชี', sub: `${ST.accounts.filter((a) => !a.hidden).length} บัญชี · เพิ่ม แก้ชื่อ เลขที่ ซ่อน`, act: 'toggleOpen', k: 'coa', right: chev('coa') })
+        + (U.open.coa ? `<div style="padding-bottom:6px">${C.GROUPS.map((g) => `<button class="list-row" style="padding-left:40px" data-act="coaGroup" data-g="${g.g}"><span class="gbadge g${g.g}">${g.g}</span><span style="flex:1"><span style="display:block;font-size:14px">${g.name}</span><span class="xs muted">${ST.accounts.filter((a) => a.g === g.g && !a.hidden).length} บัญชี</span></span><span class="dim">›</span></button>`).join('')}</div>` : ''))}
+      ${sSec('การบันทึก',
+        sRow({ tag: 'label', ico: 'copy', col: '#E8A33C', t: 'เตือนรายการซ้ำ', sub: 'ชื่อ ยอด บัญชี และวันเดียวกัน', right: sel('dupMin', 112, [[0, 'ปิด'], [5, '5 นาที'], [10, '10 นาที'], [30, '30 นาที'], [120, '2 ชั่วโมง']], Number(ST.settings.dupMinutes)) }))}
+      ${sSec('การแสดงผล',
+        sRow({ ico: 'leaf', col: '#3BB273', t: 'โหมดประหยัดพลังงาน', sub: 'พื้นหลังนิ่ง ดาวเคราะห์ขยับเมื่อแตะ', act: 'eco', right: `<span class="switch ${window.CF_ECO ? 'on' : ''}"></span>` })
+        + sRow({ tag: 'label', ico: 'spark', col: '#B98CFF', t: 'ทดลองลูกเล่นโลโก้', right: sel('fxDemo', 132, [['', 'ตามจริง'], ['moon', 'เที่ยงคืน'], ['pay', 'วันเงินเดือนออก'], ['newyear', 'ปีใหม่'], ['songkran', 'สงกรานต์'], ['warn', 'ใช้เกินรายรับ']], U.fxDemo || '') })
+        + sRow({ ico: 'play', col: '#3F8CFF', t: 'ดูหน้าเปิดแอปอีกครั้ง', act: 'replaySplash' }))}
+      ${sSec('ความปลอดภัย',
+        sRow({ ico: 'lock', col: '#6B7280', t: 'ล็อกแอปด้วย PIN', sub: ST.settings.pinHash ? 'เปิดอยู่ · ต้องใส่ PIN ทุกครั้งที่เปิดแอป' : 'ปิดอยู่', act: 'pin', right: `<span class="switch ${ST.settings.pinHash ? 'on' : ''}"></span>` }))}
+      ${sSec('Excel',
+        sRow({ ico: 'down', col: '#1F9D55', t: 'นำเข้าจาก Excel / CSV', sub: 'ใช้ชีต "รายการ" ในแม่แบบ', act: 'xlImport' })
+        + sRow({ ico: 'up', col: '#1F9D55', t: 'ส่งออกเป็น Excel', sub: 'แก้แล้วนำเข้ากลับได้', act: 'xlExport' })
+        + sRow({ ico: 'file', col: '#1F9D55', t: 'ดาวน์โหลดแม่แบบเปล่า', act: 'xlTemplate' }))}
+      ${sSec('สำรองข้อมูล',
+        sRow({ ico: 'save', col: days == null || days > 7 ? '#E8743C' : '#2F9E74', t: 'สำรองข้อมูลเป็นไฟล์', sub: lb ? `ล่าสุด ${new Date(lb).toLocaleDateString('th-TH')}${days > 0 ? ' · ' + days + ' วันที่แล้ว' : ' · วันนี้'}` : 'ยังไม่เคยสำรอง', act: 'backup' })
+        + sRow({ ico: 'back', col: '#3F8CFF', t: 'กู้คืนจากไฟล์', sub: 'แทนที่ข้อมูลทั้งหมดในเครื่องนี้', act: 'restore' }),
+        'ข้อมูลเก็บในเครื่องนี้เท่านั้น ไม่ได้ส่งขึ้นอินเทอร์เน็ต สำรองไว้เป็นประจำ')}
+      ${sSec('', sRow({ ico: 'trash', col: '#D9443F', t: 'ล้างข้อมูลทั้งหมด', danger: true, act: 'wipe' }))}
+      <div class="sabout">${LOGO}<div style="font-weight:600;margin-top:6px">Cashfull</div><div class="xs muted">เวอร์ชัน ${VERSION} · ${C.live(ST).length} รายการ</div></div>
       <input type="file" id="restoreFile" hidden>
       <input type="file" id="xlFile" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
     </div>`;
@@ -1159,6 +1222,14 @@
       if (!window.CF_ECO) { if (window.CFSpace && CFSpace.wake) CFSpace.wake(); if (window.CFOrbit && CFOrbit.wake) CFOrbit.wake(1e12); }
       toast(window.CF_ECO ? 'เปิดโหมดประหยัดพลังงาน' : 'ปิดโหมดประหยัดพลังงาน'); render();
     },
+    budEdit: (el) => budEdit(el.dataset.k || null),
+    budAvg: (el) => { $('#bAmt').value = (Number(el.dataset.v) / 100).toFixed(0); },
+    budSave: () => {
+      const c = $('#bCat').value, v = sat('bAmt');
+      if (!(v > 0)) { toast('ใส่งบต่อเดือน'); return; }
+      ST.budgets = ST.budgets || {}; ST.budgets[c] = v; persist(); closeSheet(); toast('ตั้งงบ ' + C.accName(ST, c) + ' แล้ว'); render();
+    },
+    budDel: (el) => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'แตะอีกครั้งเพื่อลบ'; return; } delete ST.budgets[el.dataset.k]; persist(); closeSheet(); toast('ลบงบแล้ว'); render(); },
     debtOpen: (el) => debtOpen(el.dataset.k),
     debtEdit: (el) => debtEdit(el.dataset.k || null),
     dType: (el) => { U.dType = el.dataset.k; document.querySelectorAll('#dType button').forEach((b) => b.classList.toggle('on', b === el)); },
@@ -1396,6 +1467,7 @@
     splitCat: (v, el) => { E.splits[Number(el.dataset.i)].cat = v; entryRefresh(); },
     splitAmt: (v, el) => { E.splits[Number(el.dataset.i)].amt = v.replace(/[^0-9.]/g, ''); entryRefresh(); },
     obDate: () => {},
+    bCat: (v) => { budEdit(v); },
     dpCalc: (v, el) => {
       if (el && (el.id === 'dpInt' || el.id === 'dpAfter')) {
         const me = el.id === 'dpInt' ? 'int' : 'after';
