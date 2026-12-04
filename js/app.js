@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.8.0';
+  const VERSION = '1.8.1';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
@@ -1633,31 +1633,51 @@
     plus.addEventListener('pointercancel', () => { clearTimeout(timer); close(); });
   })();
 
-  // ---------- accounts tab: tap = reports, long-press = menu (reports / plan tools) ----------
+  // ---------- accounts tab: tap = reports, long-press = radial like the + button ----------
   (function () {
     const tab = document.querySelector('.tab[data-to="acc"]'); if (!tab) return;
-    const menu = document.createElement('div'); menu.className = 'accmenu'; menu.hidden = true;
-    menu.innerHTML = `<div class="accmenu-dim"></div><div class="accmenu-box" role="menu">
-      <button data-to="acc" role="menuitem"><b>รายงานบัญชี</b><span class="xs muted">สมุดรายวัน · แยกประเภท · งบทดลอง · งบดุล</span></button>
-      <button data-to="plan" role="menuitem"><b>แผนการเงิน</b><span class="xs muted">ภาพรวมทั้ง 4 เครื่องมือ</span></button>
-      <div class="accmenu-grid">${PLAN.map(([k, t]) => `<button data-to="plan" data-k="${k}" role="menuitem">${t}</button>`).join('')}</div></div>`;
-    document.getElementById('app').appendChild(menu);
-    let timer = null, opened = false, sel = null;
-    const items = () => Array.from(menu.querySelectorAll('.accmenu-box button'));
-    const hl = (b) => { items().forEach((x) => x.classList.toggle('hl', x === b)); sel = b; };
-    const close = () => { menu.hidden = true; hl(null); };
-    const pick = (b) => { close(); if (!b) return; const k = b.dataset.k; if (b.dataset.to === 'plan') { U.planTab = k || ''; if (k === 'budget') U.month = today.slice(0, 7); } go(b.dataset.to); };
+    // right to left along the arc: reports sits nearest the tab and is the default pick
+    const ITEMS = [['acc', '', '≣', 'บัญชี', 'var(--blue-bg)', 'var(--blue-t)'], ['plan', '', '◎', 'ภาพรวม', 'var(--green-bg)', '#6FD8AE'],
+      ['plan', 'budget', '◔', 'งบประมาณ', '#3A2A18', 'var(--amber-t)'], ['plan', 'debt', '⇣', 'หนี้', 'var(--red-bg)', '#FFA79D'],
+      ['plan', 'asset', '◆', 'ทรัพย์สิน', '#2A2245', 'var(--purple-t)'], ['plan', 'tax', '%', 'ภาษี', 'var(--green-bg)', '#6FD8AE']];
+    const rad = document.createElement('div'); rad.className = 'radial'; rad.hidden = true;
+    rad.innerHTML = '<div class="radial-dim"></div>' + ITEMS.map(([to, k, ic, t, bg, fg]) =>
+      `<div class="rad" data-to="${to}" data-k="${k}" style="background:${bg};color:${fg}"><span>${ic}</span>${t}</div>`).join('');
+    document.getElementById('app').appendChild(rad);
+    let timer = null, open = false, sel = null;
+    const items = () => Array.from(rad.querySelectorAll('.rad'));
+    const place = () => {
+      const app = document.getElementById('app').getBoundingClientRect(), r = tab.getBoundingClientRect();
+      const W = app.width, cx = r.left - app.left + r.width / 2, cy = app.bottom - r.top + 40; // arc centre: 40px above the tab, measured from the bottom
+      const R = 140, A = [50, 76, 102, 128, 154, 180];
+      let pts = A.map((d) => ({ x: cx + R * Math.cos(d * Math.PI / 180), y: cy + R * Math.sin(d * Math.PI / 180) }));
+      const over = Math.max(0, Math.max.apply(null, pts.map((p) => p.x)) - (W - 37)), under = Math.max(0, 37 - Math.min.apply(null, pts.map((p) => p.x)));
+      pts = pts.map((p) => ({ x: p.x - over + under, y: p.y }));
+      items().forEach((el, i) => { el.style.left = pts[i].x + 'px'; el.style.bottom = (pts[i].y - 31) + 'px'; el.style.animationDelay = (i * 18) + 'ms'; });
+    };
+    const pick = (x, y) => {
+      let best = null, d = 1e9;
+      items().forEach((it) => { const r = it.getBoundingClientRect(); const dd = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2)); if (dd < d) { d = dd; best = it; } });
+      return d < 56 ? best : null;
+    };
+    const hl = (it) => { items().forEach((x) => x.classList.toggle('hl', x === it)); sel = it; };
+    const close = () => { rad.hidden = true; tab.classList.remove('hold'); open = false; hl(null); };
+    const choose = (it) => {
+      const to = it.dataset.to, k = it.dataset.k;
+      if (to === 'plan') { U.planTab = k; if (k === 'budget') U.month = today.slice(0, 7); }
+      go(to); $('#view').scrollTop = 0;
+    };
+    let suppress = false;
     tab.addEventListener('contextmenu', (e) => e.preventDefault());
     tab.addEventListener('pointerdown', (e) => {
-      opened = false; clearTimeout(timer);
-      timer = setTimeout(() => { opened = true; menu.hidden = false; hl(null); vib(15); }, 420);
+      try { tab.setPointerCapture(e.pointerId); } catch (_) {}
+      open = false; suppress = false; clearTimeout(timer);
+      timer = setTimeout(() => { open = true; suppress = true; place(); rad.hidden = false; tab.classList.add('hold'); hl(items()[0]); vib(15); }, 380);
     });
-    // drag onto an item and lift to choose it, or lift and tap an item afterwards
-    tab.addEventListener('pointermove', (e) => { if (!opened) return; const el = document.elementFromPoint(e.clientX, e.clientY); const b = el && el.closest('.accmenu-box button'); if (b !== sel) { hl(b); if (b) vib(8); } });
-    tab.addEventListener('pointerup', () => { clearTimeout(timer); if (opened && sel) pick(sel); });
-    tab.addEventListener('pointercancel', () => clearTimeout(timer));
-    tab.addEventListener('click', (e) => { if (opened) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
-    menu.addEventListener('click', (e) => { const b = e.target.closest('.accmenu-box button'); if (b) pick(b); else close(); });
+    tab.addEventListener('pointermove', (e) => { if (!open) return; const it = pick(e.clientX, e.clientY); if (it !== sel) { hl(it); if (it) vib(8); } });
+    tab.addEventListener('pointerup', () => { clearTimeout(timer); if (!open) return; const it = sel; close(); if (it) choose(it); });
+    tab.addEventListener('pointercancel', () => { clearTimeout(timer); close(); });
+    tab.addEventListener('click', (e) => { if (suppress) { suppress = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   })();
 
   // ---------- swipe left/right between tabs ----------

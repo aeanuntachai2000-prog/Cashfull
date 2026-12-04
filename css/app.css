@@ -275,6 +275,59 @@ body.eco [class*="lg-"],body.eco .lg{animation-play-state:paused!important}
 .planstrip button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;border:0;border-radius:10px;background:var(--track);padding:7px 8px;color:inherit;text-align:left}
 .planstrip .n{font-size:13px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .planstrip button:active,.plancard:active{transform:scale(.96)}
+@keyframes popIn{from{opacity:0;transform:scale(.7)}}
+@keyframes popOut{to{opacity:0;transform:scale(.9)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}.splash{animation:spOut .2s 1s both!important}#app.booting .view,#app.booting .tabbar,#app.booting .plus{transform:none;filter:none}}
+
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:2px 0;touch-action:pan-x}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;height:34px;padding:0 15px;border-radius:17px;border:1px solid var(--border);background:rgba(24,27,36,.6);color:var(--muted);font-size:13px;transition:transform .12s,background-color .15s,color .15s}
+.chips button.on{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:600}
+.chips button:active{transform:scale(.94)}
+.big{font-size:26px;font-weight:700;letter-spacing:-.3px}
+.debtc{gap:5px;border:1px solid rgba(255,255,255,.04);text-align:left;width:100%;color:inherit}
+.ubar{height:5px;border-radius:3px;background:var(--track);overflow:hidden;margin-top:3px}.ubar i{display:block;height:100%;border-radius:3px}
+.dtag{align-self:flex-start;border-radius:6px;padding:2px 8px;background:var(--track)}
+.dtag.pos{background:var(--green-bg)}.dtag.neg{background:var(--red-bg)}.dtag.warn{background:#3A2A18;color:var(--amber-t)}
+.ts{padding:0 0 4px}
+.tsv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:11px;text-align:right}
+.tsv i{font-style:normal;font-size:9px;color:var(--muted);margin-left:2px}
+.tsh{position:sticky;top:0;padding:8px 12px 6px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line);background:var(--card-solid);border-radius:14px 14px 0 0;z-index:1}
+.tsr{padding:6px 12px;border-bottom:1px solid rgba(255,255,255,.04)}
+.tsn{font-size:12.5px;margin-bottom:1px}
+.tsg{font-size:11px;font-weight:600;padding:7px 12px 3px;background:transparent!important}
+.tst{border-bottom:0;background:rgba(255,255,255,.03)}.tst .tsn{font-weight:600}.tst .tsv{font-weight:600;line-height:1.5}
+.tsh .tsv{color:var(--muted)}.tsh1{grid-template-columns:repeat(2,minmax(0,1fr))!important;margin-bottom:3px;font-weight:600}
+.tsh1 span{text-align:center;border-bottom:1px solid var(--line);padding-bottom:3px;margin-left:8px}
+.dpop{position:absolute;inset:0;z-index:35;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding-top:150px;background:radial-gradient(circle at 50% 45%,rgba(7,8,13,.82),rgba(7,8,13,.35) 70%);animation:fade .2s both}
+.dpop canvas{position:absolute;inset:0;width:100%;height:100%}
+.dpop .t{position:relative;font-size:17px;font-weight:600;text-shadow:0 2px 10px #000;animation:popIn .4s .35s cubic-bezier(.2,1.4,.4,1) both}
+.dpop .s{position:relative;font-size:13px;color:var(--muted);text-shadow:0 2px 8px #000;animation:fade .3s .5s both}
+.dpop.out{animation:popOut .2s ease-in both}
+.slip{gap:8px;padding:12px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
+.slipsum{border-top:1px solid var(--line);padding-top:6px}
+.chart .yl{font-size:8px;fill:#6B7280}
+.dfopt{border:1px solid var(--line);padding:10px 12px}.dfopt.on{border-color:var(--green);background:var(--green-bg)}
+.intbtn{background:none;border:0;padding:0;color:inherit;text-align:left;font:inherit}.intbtn:active{opacity:.6}
+body.eco [class*="lg-"],body.eco .lg{animation-play-state:paused!important}
+.ubar .pace{position:absolute;top:-3px;bottom:-3px;width:2px;background:rgba(255,255,255,.75);border-radius:1px}
+.budhint{margin-top:4px;line-height:1.35;font-weight:400}
+.ssec{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.3px;margin:14px 4px -4px}
+.ssec:empty{margin-top:4px}
+.scard{padding-top:2px;padding-bottom:2px}
+.srow{gap:12px}
+.sico{flex:none;width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center}
+.snote{margin:-4px 6px 0;line-height:1.5}
+.sabout{display:flex;flex-direction:column;align-items:center;padding:18px 0 8px;text-align:center}
+.sabout svg{width:40px;height:40px}
+
+/* financial plan hub + home strip + accounts-tab menu */
+.plancard{gap:2px;border:0;text-align:left;width:100%;min-height:118px;padding:12px}
+.plancard .plv{font-size:19px;font-weight:700;margin-top:2px}
+.planstrip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.planstrip button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;border:0;border-radius:10px;background:var(--track);padding:7px 8px;color:inherit;text-align:left}
+.planstrip .n{font-size:13px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.planstrip button:active,.plancard:active{transform:scale(.96)}
 .accmenu{position:absolute;inset:0;z-index:20}
 .accmenu-dim{position:absolute;inset:0;background:rgba(0,0,0,.5);animation:fade .15s both}
 .accmenu-box{position:absolute;right:12px;bottom:calc(var(--tab-h) + 10px);width:min(290px,calc(100% - 24px));background:var(--card-solid);border:1px solid var(--border);border-radius:16px;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 12px 40px rgba(0,0,0,.5);animation:pop .2s cubic-bezier(.2,.9,.3,1.2) both;transform-origin:80% 100%}
@@ -283,5 +336,5 @@ body.eco [class*="lg-"],body.eco .lg{animation-play-state:paused!important}
 .accmenu-grid button{height:38px;border:0;border-radius:10px;background:var(--track);color:var(--text);font-size:12px;padding:0 2px}
 .accmenu-box button.hl,.accmenu-box>button:active{background:var(--chip)}
 .accmenu-grid button.hl{background:var(--green);color:#fff}
-@keyframes pop{from{opacity:0;transform:scale(.88) translateY(12px)}}
 .tab{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.tab.hold{color:var(--green-t)}.tab.hold svg{transform:scale(1.15)}
