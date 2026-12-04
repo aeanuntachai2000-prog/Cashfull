@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.8.2';
+  const VERSION = '1.8.3';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
