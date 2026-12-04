@@ -1,5 +1,5 @@
 /* Cashfull service worker: offline app shell. Bump VERSION on every release. */
-const VERSION = 'cashfull-v1.7.1';
+const VERSION = 'cashfull-v1.7.2';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/engine.js', 'js/store.js', 'js/xlsx.js', 'js/io.js', 'js/app.js', 'js/space.js', 'js/orbit.js', 'template.xlsx',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => {

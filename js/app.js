@@ -954,9 +954,44 @@
         ${t.taxM2 ? kv('ภาษีวิธีที่ 2 (0.5% ของเงินได้ 40(2)-(8))', mb(t.taxM2)) + `<div class="xs muted">ใช้วิธีที่ให้ภาษีสูงกว่า: วิธีที่ ${t.useM2 ? 2 : 1}</div>` : ''}
         ${kv('ภาษีที่ต้องเสีย', mb(t.tax), 'b')}
         ${kv('ภาษีหัก ณ ที่จ่าย' + (t.projected ? ' (ประมาณการ)' : ''), '−' + mb(t.wht), 'muted')}${res}</div>
+      ${histCard()}
       ${planCard(yNow)}
       <button class="btn block" data-act="editDed">แก้ไขค่าลดหย่อนปี ${t.be}</button>
-      <div class="xs muted" style="line-height:1.6">${t.projected ? 'ประมาณการ: เงินได้ 40(1) ภาษีหัก และประกันสังคม คิดจากค่าเฉลี่ยต่อเดือนที่มีรายการ แล้วเติมเดือนที่เหลือ · ' : ''}ใช้กฎภาษีปี ${t.rules.basedOn} (เพดานประกันสังคม ${t.rules.ssCap.toLocaleString('en-US')} บาท) · หักค่าใช้จ่ายเงินได้ 40(5)-(8) ใช้อัตราเหมาแบบย่อ · ผลลัพธ์เป็นการประมาณเพื่อวางแผน ควรตรวจกับ e-Filing ของกรมสรรพากรอีกครั้ง</div>`;
+      <div class="xs muted" style="line-height:1.6">${t.projected ? 'ประมาณการ: เงินได้ 40(1) ภาษีหัก และประกันสังคม คิดจากค่าเฉลี่ยต่อเดือนที่มีข้อมูล (รวมเดือนที่กรอกย้อนหลัง) แล้วเติมเดือนที่เหลือ · ' : ''}ใช้กฎภาษีปี ${t.rules.basedOn} (เพดานประกันสังคม ${t.rules.ssCap.toLocaleString('en-US')} บาท) · หักค่าใช้จ่ายเงินได้ 40(5)-(8) ใช้อัตราเหมาแบบย่อ · ผลลัพธ์เป็นการประมาณเพื่อวางแผน ควรตรวจกับ e-Filing ของกรมสรรพากรอีกครั้ง</div>`;
+  }
+
+  // salary typed in by hand for months not recorded in the app (tax only, never posted to the books)
+  function histCard() {
+    const ms = C.taxMonths(ST, U.taxYear), TH = C.TH_M;
+    const nApp = ms.filter((x) => x.src === 'app').length, nHist = ms.filter((x) => x.src === 'hist').length;
+    const open = U.open.taxHist;
+    const tag = (x) => x.src === 'app' ? '<span class="badge">จากรายการ</span>'
+      : x.src === 'hist' ? '<span class="badge" style="color:var(--blue-t);background:var(--blue-bg)">กรอกย้อนหลัง</span>' : '<span class="xs dim">ว่าง</span>';
+    const rows = ms.map((x) => `<button class="list-row" data-act="histEdit" data-m="${x.m}" style="padding:8px 0">
+        <span style="width:42px;font-size:14px">${TH[x.m - 1]}</span>
+        <span style="flex:1;min-width:0">${tag(x)}${x.wht ? `<span class="xs muted" style="margin-left:6px">หัก ${mb(x.wht)}</span>` : ''}</span>
+        <span class="n" style="font-size:14px;${x.src ? '' : 'color:var(--dim)'}">${x.src ? mb(x.inc) : '–'}</span><span class="dim" style="width:14px;text-align:right">${x.src === 'app' ? '' : '›'}</span></button>`).join('');
+    return `<div class="card col" style="gap:0;padding-top:4px;padding-bottom:${open ? 8 : 4}px">
+      <button class="acc-h${open ? ' open' : ''}" data-act="toggleOpen" data-k="taxHist"><span><span style="display:block;font-weight:500;font-size:14px">เงินเดือนย้อนหลัง</span>
+        <span class="xs muted">จากรายการ ${nApp} เดือน · กรอกย้อนหลัง ${nHist} เดือน</span></span>${CHEV}</button>
+      ${open ? `<div class="col" style="gap:0">${rows}</div>
+        <button class="btn sm block" style="margin-top:8px" data-act="histBulk">กรอกเท่ากันหลายเดือน</button>
+        <div class="xs muted" style="margin-top:8px;line-height:1.6">ใช้คิดภาษีอย่างเดียว ไม่ลงสมุดรายวันและไม่กระทบยอดเงิน · เดือนที่มีรายการเงินเดือนในแอปแล้วจะใช้ตัวเลขจากรายการแทน</div>` : ''}</div>`;
+  }
+  function histSheet(m) {
+    const be = U.taxYear + 543, TH = C.TH_M, bulk = !m;
+    const h = (!bulk && ((ST.settings.taxHist || {})[be] || {})[m]) || {};
+    const v = (k) => (h[k] ? h[k] / 100 : '');
+    const num = (k, label) => field(label, `<input class="input n" inputmode="decimal" data-hist="${k}" value="${v(k)}" placeholder="0">`);
+    const msel = (id, sel) => `<select class="select" id="${id}">${TH.map((n, i) => `<option value="${i + 1}"${i + 1 === sel ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+    sheet(`<h3>${bulk ? 'กรอกเท่ากันหลายเดือน' : 'เงินเดือน ' + C.TH_MF[m - 1] + ' ' + be}</h3>
+      <div class="xs muted">${bulk ? 'ใส่ยอดต่อเดือน แอปจะกรอกให้ทุกเดือนในช่วงที่เลือก ข้ามเดือนที่มีรายการในแอปแล้ว' : 'ตัวเลขตามสลิปเงินเดือน ใช้คิดภาษีอย่างเดียว'}</div>
+      ${bulk ? `<div class="grid2">${field('ตั้งแต่', msel('hFrom', 1))}${field('ถึง', msel('hTo', Math.max(1, (U.taxYear === Number(today.slice(0, 4)) ? Number(today.slice(5, 7)) - 1 : 12))))}</div>` : ''}
+      <div class="grid2">${num('sal', 'เงินเดือน')}${num('ot', 'ค่าล่วงเวลา (OT)')}</div>
+      <div class="grid2">${num('bonus', 'โบนัส')}${num('wht', 'ภาษีหัก ณ ที่จ่าย')}</div>
+      ${num('ss', 'ประกันสังคม')}
+      ${!bulk && h.sal !== undefined ? `<button class="btn danger" data-act="histDel" data-m="${m}">ลบเดือนนี้</button>` : ''}
+      <button class="btn primary" data-act="histSave" data-m="${m || ''}">บันทึก</button>`);
   }
 
   function planCard(yNow) {
@@ -1373,6 +1408,33 @@
     saveForce: () => { closeSheet(); commitSave(true); },
     taxProj: () => { U.taxProject = !U.taxProject; render(); },
     editDed: dedSheet,
+    histEdit: (el) => {
+      const m = Number(el.dataset.m), x = C.taxMonths(ST, U.taxYear)[m - 1];
+      if (x.src === 'app') { toast(C.TH_MF[m - 1] + ' มีรายการเงินเดือนในแอปแล้ว'); return; }
+      histSheet(m);
+    },
+    histBulk: () => histSheet(0),
+    histSave: (el) => {
+      const be = U.taxYear + 543, h = {};
+      document.querySelectorAll('[data-hist]').forEach((i) => { h[i.dataset.hist] = Math.max(0, S(i.value) || 0); });
+      if (!h.sal && !h.ot && !h.bonus && !h.wht && !h.ss) { toast('ยังไม่ได้ใส่ตัวเลข'); return; }
+      ST.settings.taxHist = ST.settings.taxHist || {}; const Y = ST.settings.taxHist[be] = ST.settings.taxHist[be] || {};
+      let ms = [Number(el.dataset.m)];
+      if (!el.dataset.m) {
+        const a = Number($('#hFrom').value), b = Number($('#hTo').value); ms = [];
+        for (let m = Math.min(a, b); m <= Math.max(a, b); m++) ms.push(m);
+      }
+      const info = C.taxMonths(ST, U.taxYear);
+      const ok = ms.filter((m) => info[m - 1].src !== 'app'), skip = ms.length - ok.length;
+      ok.forEach((m) => { Y[m] = Object.assign({}, h); });
+      persist(); closeSheet(); U.open.taxHist = true;
+      toast(ok.length ? `บันทึก ${ok.length} เดือนแล้ว` + (skip ? ` · ข้าม ${skip} เดือนที่มีรายการในแอป` : '') : 'ทุกเดือนที่เลือกมีรายการในแอปแล้ว'); render();
+    },
+    histDel: (el) => {
+      const be = U.taxYear + 543, Y = (ST.settings.taxHist || {})[be];
+      if (Y) { delete Y[el.dataset.m]; if (!Object.keys(Y).length) delete ST.settings.taxHist[be]; }
+      persist(); closeSheet(); toast('ลบแล้ว'); render();
+    },
     dedSpouse: (el) => { const s = $('#sheet .sheet'); s._spouse = !s._spouse; $('#dSpouse').classList.toggle('on', s._spouse); },
     dedSave: () => {
       const be = U.taxYear + 543, D = { spouse: !!$('#sheet .sheet')._spouse };

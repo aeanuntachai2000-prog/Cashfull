@@ -344,7 +344,40 @@
         if (a.sys === 'ss') { ss += l.dr - l.cr; if (l.dr > 0) ssM[m] = true; }
       });
     });
-    return { by: by, months: months, wht: wht, ss: ss, whtM: whtM, ssM: ssM };
+    // salary typed in on the tax page for months before the app was used (satang).
+    // A month that already has 40(1) income in the books uses the books; the typed figures are ignored.
+    const hist = ((st.settings.taxHist || {})[year + 543]) || {}, used = {};
+    Object.keys(hist).forEach((k) => {
+      const m = Number(k), h = hist[k]; if (!h || months[m]) return;
+      const inc = (h.sal || 0) + (h.ot || 0) + (h.bonus || 0);
+      if (inc > 0) { by['40(1)'] = (by['40(1)'] || 0) + inc; months[m] = true; }
+      if (h.wht > 0) { wht += h.wht; whtM[m] = true; }
+      if (h.ss > 0) { ss += h.ss; ssM[m] = true; }
+      if (inc > 0 || h.wht > 0 || h.ss > 0) used[m] = true;
+    });
+    return { by: by, months: months, wht: wht, ss: ss, whtM: whtM, ssM: ssM, hist: used };
+  }
+  // per month of a tax year: where the salary figure comes from ('app' | 'hist' | '') and the amounts (baht)
+  function taxMonths(st, year) {
+    const from = year + '-01-01', to = year + '-12-31', app = {};
+    live(st).forEach((t) => {
+      if (!inRange(t.date, from, to)) return;
+      const m = Number(t.date.slice(5, 7));
+      t.lines.forEach((l) => {
+        const a = acct(st, l.a); if (!a) return;
+        if (a.g === 4 && a.tax === '40(1)') { app[m] = app[m] || { inc: 0, wht: 0, ss: 0 }; app[m].inc += l.cr - l.dr; }
+        if (a.sys === 'wht' && l.dr > 0 && t.kind === 'inc') { app[m] = app[m] || { inc: 0, wht: 0, ss: 0 }; app[m].wht += l.dr; }
+        if (a.sys === 'ss') { app[m] = app[m] || { inc: 0, wht: 0, ss: 0 }; app[m].ss += l.dr - l.cr; }
+      });
+    });
+    const hist = ((st.settings.taxHist || {})[year + 543]) || {}, out = [];
+    for (let m = 1; m <= 12; m++) {
+      const a = app[m], h = hist[m];
+      if (a && a.inc > 0) out.push({ m: m, src: 'app', inc: a.inc / 100, wht: a.wht / 100, ss: a.ss / 100, typed: !!h });
+      else if (h) out.push({ m: m, src: 'hist', inc: ((h.sal || 0) + (h.ot || 0) + (h.bonus || 0)) / 100, wht: (h.wht || 0) / 100, ss: (h.ss || 0) / 100, h: h });
+      else out.push({ m: m, src: '', inc: 0, wht: 0, ss: 0 });
+    }
+    return out;
   }
   const project = (total, mset) => {
     const ks = Object.keys(mset).map(Number); if (!ks.length) return total;
@@ -730,11 +763,11 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   const api = {
-    toSatang, fmt, today, iso, addDays, monthStart, monthEnd, shiftMonth, thDate, thMonth, TH_M,
+    toSatang, fmt, today, iso, addDays, monthStart, monthEnd, shiftMonth, thDate, thMonth, TH_M, TH_MF,
     GROUPS, DEFAULT_ACCOUNTS, TAX_TYPES, rulesFor, newState, acct, accName, groupOf, nextCode,
     ASSET_TYPES, saveAsset, assetOpening, assetCleanup, assets, assetInfo, assetBuy, assetReval, depDue, assetDep, assetSell, ssAuto, trialSheet, migrate, checkCode, recode, DEBT_TYPES, debts, debtSplit, debtPayForm, saveDebt, payoff, obInfo, PREFIX, voucherKey, buildLines, isBalanced, txnTotal, saveTxn, voidTxn, setOpening, openingOf,
     live, balance, rawBal, journal, ledger, trialBalance, balanceSheet, periodTotals, expenseByCat, flow,
-    computeTax, bracketTax, withholdingPlan, suggest, guess, findDuplicate, exportData, importData, clone, validateForm
+    computeTax, bracketTax, withholdingPlan, taxMonths, suggest, guess, findDuplicate, exportData, importData, clone, validateForm
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CF = api;
 })(typeof window !== 'undefined' ? window : globalThis);
