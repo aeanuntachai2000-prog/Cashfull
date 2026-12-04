@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.7.4';
+  const VERSION = '1.8.0';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
@@ -41,7 +41,7 @@
   let ST = null;            // persisted data
   const today = C.today();
   const U = {               // UI state (not persisted)
-    screen: 'home', prev: 'home', accTab: (function () { try { return localStorage.getItem('cf.accTab') || 'journal'; } catch (_) { return 'journal'; } })(), planM: 'rate', month: today.slice(0, 7), hide: false,
+    screen: 'home', prev: 'home', accTab: (function () { try { const k = localStorage.getItem('cf.accTab'); return ['journal', 'ledger', 'trial', 'bs'].indexOf(k) >= 0 ? k : 'journal'; } catch (_) { return 'journal'; } })(), planTab: '', planM: 'rate', month: today.slice(0, 7), hide: false,
     rg: '7', ct: 'bar', from: today.slice(0, 7) + '-01', to: today, ledgerAcc: '1101', bsDate: today,
     listFrom: today.slice(0, 7) + '-01', listTo: today, listCat: '',
     taxYear: Number(today.slice(0, 4)), taxProject: true,
@@ -163,7 +163,7 @@
     const fn = SCREENS[U.screen] || SCREENS.home;
     const oc = $('#accChips'), chipX = oc ? oc.scrollLeft : null;
     v.innerHTML = fn();
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.to === U.screen));
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.to === U.screen || (U.screen === 'plan' && t.dataset.to === 'acc')));
     const fresh = lastScreen !== U.screen; lastScreen = U.screen;
     if (U.screen === 'home') U.justSaved = false;
     countUp(v, fresh); drawArcs(v);
@@ -339,6 +339,7 @@
         <div class="stat"><div class="k">รายรับเดือนนี้</div><div class="v n pos" data-cu="inc" data-v="${pt.inc}">${m(pt.inc)}</div>${(() => { const o = ST.accounts.find((a) => a.name === 'ค่าล่วงเวลา (OT)'); const v = o ? C.balance(ST, o.code, ms, me) : 0; return v > 0 ? `<div class="xs muted">รวม OT ${m(v)}</div>` : ''; })()}</div>
         <div class="stat"><div class="k">รายจ่ายเดือนนี้</div><div class="v n neg" data-cu="exp" data-v="${pt.exp}">${m(pt.exp)}</div></div>
       </div>
+      ${fresh ? '' : planStrip()}
       <div class="card orbitcard">
         <div class="row sb"><span style="font-size:13px;font-weight:500">รายจ่ายตามหมวด</span><span class="small muted">เหลือเก็บ <span class="n ${pt.net >= 0 ? 'pos' : 'neg'}" data-cu="net" data-v="${pt.net}">${m(pt.net)}</span></span></div>
         ${cats.length ? '<canvas id="orbitCv" aria-label="ดาวเคราะห์รายจ่ายแต่ละหมวดโคจรรอบรายรับ แตะดาวเพื่อดูรายละเอียด"></canvas><div id="orbitInfo" class="orbitinfo small"></div>' : '<div class="empty" style="margin:auto">ยังไม่มีรายจ่ายในเดือนนี้</div>'}
@@ -554,20 +555,57 @@
 
   // ----- accounts -----
   SCREENS.acc = function () {
-    const tabs = [['journal', 'สมุดรายวัน'], ['ledger', 'แยกประเภท'], ['trial', 'งบทดลอง'], ['bs', 'งบดุล'], ['budget', 'งบประมาณ'], ['debt', 'หนี้'], ['asset', 'ทรัพย์สิน'], ['tax', 'ภาษี']]
-      .map(([k, t]) => `<button class="${U.accTab === k ? 'on' : ''}" data-act="accTab" data-k="${k}">${t}</button>`).join('').repeat(3);
+    const tabs = [['journal', 'สมุดรายวัน'], ['ledger', 'แยกประเภท'], ['trial', 'งบทดลอง'], ['bs', 'งบดุล']]
+      .map(([k, t]) => `<button class="${U.accTab === k ? 'on' : ''}" data-act="accTab" data-k="${k}">${t}</button>`).join('');
     const range = `<div class="grid2">${field('ตั้งแต่วันที่', dateIn('from', U.from))}${field('ถึงวันที่', dateIn('to', U.to))}</div>`;
     let body = '';
     if (U.accTab === 'journal') body = range + journalView();
     if (U.accTab === 'ledger') body = range + ledgerView();
     if (U.accTab === 'trial') body = range + trialView();
     if (U.accTab === 'bs') body = bsView();
-    if (U.accTab === 'tax') body = taxView();
-    if (U.accTab === 'debt') body = debtView();
-    if (U.accTab === 'budget') body = budgetView();
-    if (U.accTab === 'asset') body = assetView();
-    return `<div class="page"><div class="h1">บัญชี</div><div class="chips" id="accChips">${tabs}</div>${body}</div>`;
+    return `<div class="page"><div class="row sb"><div class="h1">บัญชี</div><button class="link" data-act="go" data-to="plan">แผนการเงิน ›</button></div>
+      <div class="seg" style="grid-template-columns:repeat(4,minmax(0,1fr))">${tabs}</div>${body}</div>`;
   };
+
+  // ----- financial plan: budget, debts, assets, tax -----
+  const PLAN = [['budget', 'งบประมาณ'], ['debt', 'หนี้'], ['asset', 'ทรัพย์สิน'], ['tax', 'ภาษี']];
+  // headline figure for each tool, shared by the plan hub and the home strip
+  function planStats() {
+    const ym = today.slice(0, 7), B = ST.budgets || {}, used = budgetUse(ym);
+    const codes = Object.keys(B).filter((c) => B[c] > 0 && C.acct(ST, c));
+    const tb = codes.reduce((a, c) => a + B[c], 0), tu = codes.reduce((a, c) => a + (used[c] || 0), 0);
+    const debts = C.debts(ST, today), dTot = debts.reduce((a, d) => a + Math.max(0, d.bal), 0);
+    const late = debts.filter((d) => dueInfo(d).late).length, soon = debts.filter((d) => dueInfo(d).cls === 'warn').length;
+    const assets = C.assets(ST, today).filter((a) => !a.sold), aTot = assets.reduce((a, x) => a + x.val, 0);
+    const y = Number(today.slice(0, 4)), tx = C.computeTax(ST, y, { project: true }), hasInc = Object.keys(tx.by).length > 0;
+    return {
+      budget: codes.length ? { v: m(Math.abs(tb - tu)), cls: tb - tu < 0 ? 'neg' : '', k: tb - tu < 0 ? 'เกินงบ' : 'งบเหลือ', sub: 'ใช้ไป ' + Math.round(tu / tb * 100) + '% ของ ' + m(tb) } : { v: '–', k: 'งบเหลือ', sub: 'ยังไม่ได้ตั้งงบ' },
+      debt: debts.length ? { v: m(dTot), cls: dTot > 0 ? 'neg' : 'pos', k: 'หนี้คงเหลือ', sub: late ? `<span class="neg">เลยกำหนด ${late} รายการ</span>` : soon ? `<span style="color:var(--amber-t)">ใกล้ครบกำหนด ${soon} รายการ</span>` : debts.filter((d) => d.bal > 0).length + ' รายการ' } : { v: '–', k: 'หนี้คงเหลือ', sub: 'ยังไม่มีหนี้ในระบบ' },
+      asset: assets.length ? { v: m(aTot), k: 'มูลค่าทรัพย์สิน', sub: assets.length + ' รายการ' } : { v: '–', k: 'มูลค่าทรัพย์สิน', sub: 'ยังไม่มีทรัพย์สิน' },
+      tax: hasInc ? { v: mb(Math.abs(tx.due)), cls: tx.due > 0 ? 'neg' : 'pos', k: tx.due > 0 ? 'ภาษีต้องจ่ายเพิ่ม' : 'ภาษีได้คืน', sub: 'ประมาณการปี ' + (y + 543) } : { v: '–', k: 'ภาษี', sub: 'ยังไม่มีเงินได้ปี ' + (y + 543) }
+    };
+  }
+  SCREENS.plan = function () {
+    if (!U.planTab) {
+      const st = planStats();
+      const cards = PLAN.map(([k, t]) => { const x = st[k]; return `<button class="card col plancard" data-act="planTab" data-k="${k}">
+          <span class="row sb"><span style="font-weight:600;font-size:15px">${t}</span><span class="dim">›</span></span>
+          <span class="xs muted">${x.k}</span><span class="n plv ${x.cls || ''}">${x.v}</span><span class="xs muted">${x.sub}</span></button>`; }).join('');
+      return `<div class="page"><div class="row sb"><div class="h1">แผนการเงิน</div><button class="link" data-act="go" data-to="acc">รายงานบัญชี ›</button></div>
+        <div class="grid2" style="gap:8px">${cards}</div></div>`;
+    }
+    const tabs = PLAN.map(([k, t]) => `<button class="${U.planTab === k ? 'on' : ''}" data-act="planTab" data-k="${k}">${t}</button>`).join('');
+    const body = U.planTab === 'budget' ? budgetView() : U.planTab === 'debt' ? debtView() : U.planTab === 'asset' ? assetView() : taxView();
+    return `<div class="page"><div class="row" style="gap:6px"><button class="iconbtn" data-act="planTab" data-k="" aria-label="กลับไปหน้าแผนการเงิน"><span style="font-size:22px;line-height:1;margin-top:-2px">‹</span></button><div class="h1">แผนการเงิน</div></div>
+      <div class="seg" style="grid-template-columns:repeat(4,minmax(0,1fr))">${tabs}</div>${body}</div>`;
+  };
+  // home: one row with the four headline figures, tap to open that tool
+  function planStrip() {
+    const st = planStats(), short = { budget: 'งบเหลือ', debt: 'หนี้', asset: 'ทรัพย์สิน', tax: 'ภาษี' };
+    return `<div class="card col" style="gap:6px;padding:10px 12px">
+      <button class="row sb" style="border:0;background:none;padding:0;color:inherit" data-act="go" data-to="plan"><span style="font-size:13px;font-weight:500">แผนการเงิน</span><span class="xs muted">ดูทั้งหมด ›</span></button>
+      <div class="planstrip">${PLAN.map(([k]) => { const x = st[k]; return `<button data-act="planOpen" data-k="${k}"><span class="xs muted">${k === 'tax' && x.v !== '–' ? (x.cls === 'neg' ? 'ภาษีจ่าย' : 'ภาษีคืน') : k === 'budget' && x.cls === 'neg' ? 'เกินงบ' : short[k]}</span><span class="n ${x.cls || ''}">${x.v}</span></button>`; }).join('')}</div></div>`;
+  }
   function journalView() {
     const list = C.journal(ST, U.from, U.to);
     if (!list.length) return '<div class="card empty">ไม่มีรายการในช่วงนี้</div>';
@@ -1243,12 +1281,14 @@
 
   // ---------- actions ----------
   const A = {
-    go: (el) => go(el.dataset.to),
+    go: (el) => { if (el.dataset.to === 'plan' && U.screen !== 'plan') U.planTab = ''; go(el.dataset.to); },
     hide: () => { U.hide = !U.hide; render(); },
     month: (el) => { U.month = C.shiftMonth(U.month, Number(el.dataset.k)); render(); },
     rg: (el) => { U.rg = el.dataset.k; render(); },
     ct: (el) => { U.ct = el.dataset.k; render(); },
-    goTax: () => { U.accTab = 'tax'; U.taxYear = Number(today.slice(0, 4)); go('acc'); },
+    goTax: () => { U.planTab = 'tax'; U.taxYear = Number(today.slice(0, 4)); go('plan'); },
+    planTab: (el) => { U.planTab = el.dataset.k; if (U.planTab === 'budget') U.month = today.slice(0, 7); render(); $('#view').scrollTop = 0; },
+    planOpen: (el) => { U.planTab = el.dataset.k; if (U.planTab === 'budget') U.month = today.slice(0, 7); go('plan'); },
     goOpening: () => { U.open.ob = true; go('set'); },
     accTab: (el) => { U.accTab = el.dataset.k; try { localStorage.setItem('cf.accTab', U.accTab); } catch (_) {} render(); },
     eco: () => {
@@ -1593,9 +1633,36 @@
     plus.addEventListener('pointercancel', () => { clearTimeout(timer); close(); });
   })();
 
+  // ---------- accounts tab: tap = reports, long-press = menu (reports / plan tools) ----------
+  (function () {
+    const tab = document.querySelector('.tab[data-to="acc"]'); if (!tab) return;
+    const menu = document.createElement('div'); menu.className = 'accmenu'; menu.hidden = true;
+    menu.innerHTML = `<div class="accmenu-dim"></div><div class="accmenu-box" role="menu">
+      <button data-to="acc" role="menuitem"><b>รายงานบัญชี</b><span class="xs muted">สมุดรายวัน · แยกประเภท · งบทดลอง · งบดุล</span></button>
+      <button data-to="plan" role="menuitem"><b>แผนการเงิน</b><span class="xs muted">ภาพรวมทั้ง 4 เครื่องมือ</span></button>
+      <div class="accmenu-grid">${PLAN.map(([k, t]) => `<button data-to="plan" data-k="${k}" role="menuitem">${t}</button>`).join('')}</div></div>`;
+    document.getElementById('app').appendChild(menu);
+    let timer = null, opened = false, sel = null;
+    const items = () => Array.from(menu.querySelectorAll('.accmenu-box button'));
+    const hl = (b) => { items().forEach((x) => x.classList.toggle('hl', x === b)); sel = b; };
+    const close = () => { menu.hidden = true; hl(null); };
+    const pick = (b) => { close(); if (!b) return; const k = b.dataset.k; if (b.dataset.to === 'plan') { U.planTab = k || ''; if (k === 'budget') U.month = today.slice(0, 7); } go(b.dataset.to); };
+    tab.addEventListener('contextmenu', (e) => e.preventDefault());
+    tab.addEventListener('pointerdown', (e) => {
+      opened = false; clearTimeout(timer);
+      timer = setTimeout(() => { opened = true; menu.hidden = false; hl(null); vib(15); }, 420);
+    });
+    // drag onto an item and lift to choose it, or lift and tap an item afterwards
+    tab.addEventListener('pointermove', (e) => { if (!opened) return; const el = document.elementFromPoint(e.clientX, e.clientY); const b = el && el.closest('.accmenu-box button'); if (b !== sel) { hl(b); if (b) vib(8); } });
+    tab.addEventListener('pointerup', () => { clearTimeout(timer); if (opened && sel) pick(sel); });
+    tab.addEventListener('pointercancel', () => clearTimeout(timer));
+    tab.addEventListener('click', (e) => { if (opened) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    menu.addEventListener('click', (e) => { const b = e.target.closest('.accmenu-box button'); if (b) pick(b); else close(); });
+  })();
+
   // ---------- swipe left/right between tabs ----------
   (function () {
-    const ORDER = ['home', 'list', 'acc', 'set'];
+    const ORDER = ['home', 'list', 'acc', 'plan', 'set'];
     const view = $('#view'); let x0 = null, y0 = 0, dx = 0, lock = null, t0 = 0, swallow = 0;
     view.addEventListener('click', (e) => { if (Date.now() - swallow < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
     const page = () => view.firstElementChild;

@@ -267,3 +267,21 @@ body.eco [class*="lg-"],body.eco .lg{animation-play-state:paused!important}
 .snote{margin:-4px 6px 0;line-height:1.5}
 .sabout{display:flex;flex-direction:column;align-items:center;padding:18px 0 8px;text-align:center}
 .sabout svg{width:40px;height:40px}
+
+/* financial plan hub + home strip + accounts-tab menu */
+.plancard{gap:2px;border:0;text-align:left;width:100%;min-height:118px;padding:12px}
+.plancard .plv{font-size:19px;font-weight:700;margin-top:2px}
+.planstrip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.planstrip button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;border:0;border-radius:10px;background:var(--track);padding:7px 8px;color:inherit;text-align:left}
+.planstrip .n{font-size:13px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.planstrip button:active,.plancard:active{transform:scale(.96)}
+.accmenu{position:absolute;inset:0;z-index:20}
+.accmenu-dim{position:absolute;inset:0;background:rgba(0,0,0,.5);animation:fade .15s both}
+.accmenu-box{position:absolute;right:12px;bottom:calc(var(--tab-h) + 10px);width:min(290px,calc(100% - 24px));background:var(--card-solid);border:1px solid var(--border);border-radius:16px;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 12px 40px rgba(0,0,0,.5);animation:pop .2s cubic-bezier(.2,.9,.3,1.2) both;transform-origin:80% 100%}
+.accmenu-box>button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:none;border-radius:11px;padding:10px 12px;color:var(--text);font-size:15px;text-align:left}
+.accmenu-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;border-top:1px solid var(--line);padding-top:6px}
+.accmenu-grid button{height:38px;border:0;border-radius:10px;background:var(--track);color:var(--text);font-size:12px;padding:0 2px}
+.accmenu-box button.hl,.accmenu-box>button:active{background:var(--chip)}
+.accmenu-grid button.hl{background:var(--green);color:#fff}
+@keyframes pop{from{opacity:0;transform:scale(.88) translateY(12px)}}
+.tab{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
