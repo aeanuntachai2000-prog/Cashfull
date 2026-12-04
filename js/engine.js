@@ -349,7 +349,7 @@
     const hist = ((st.settings.taxHist || {})[year + 543]) || {}, used = {};
     Object.keys(hist).forEach((k) => {
       const m = Number(k), h = hist[k]; if (!h || months[m]) return;
-      const inc = (h.sal || 0) + (h.ot || 0) + (h.bonus || 0);
+      const inc = (h.sal || 0) + (h.ot || 0) + (h.bonus || 0) + (h.extra || 0);
       if (inc > 0) { by['40(1)'] = (by['40(1)'] || 0) + inc; months[m] = true; }
       if (h.wht > 0) { wht += h.wht; whtM[m] = true; }
       if (h.ss > 0) { ss += h.ss; ssM[m] = true; }
@@ -374,7 +374,7 @@
     for (let m = 1; m <= 12; m++) {
       const a = app[m], h = hist[m];
       if (a && a.inc > 0) out.push({ m: m, src: 'app', inc: a.inc / 100, wht: a.wht / 100, ss: a.ss / 100, typed: !!h });
-      else if (h) out.push({ m: m, src: 'hist', inc: ((h.sal || 0) + (h.ot || 0) + (h.bonus || 0)) / 100, wht: (h.wht || 0) / 100, ss: (h.ss || 0) / 100, h: h });
+      else if (h) out.push({ m: m, src: 'hist', inc: ((h.sal || 0) + (h.ot || 0) + (h.bonus || 0) + (h.extra || 0)) / 100, wht: (h.wht || 0) / 100, ss: (h.ss || 0) / 100, h: h });
       else out.push({ m: m, src: '', inc: 0, wht: 0, ss: 0 });
     }
     return out;

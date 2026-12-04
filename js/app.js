@@ -988,8 +988,8 @@
       <div class="xs muted">${bulk ? 'ใส่ยอดต่อเดือน แอปจะกรอกให้ทุกเดือนในช่วงที่เลือก ข้ามเดือนที่มีรายการในแอปแล้ว' : 'ตัวเลขตามสลิปเงินเดือน ใช้คิดภาษีอย่างเดียว'}</div>
       ${bulk ? `<div class="grid2">${field('ตั้งแต่', msel('hFrom', 1))}${field('ถึง', msel('hTo', Math.max(1, (U.taxYear === Number(today.slice(0, 4)) ? Number(today.slice(5, 7)) - 1 : 12))))}</div>` : ''}
       <div class="grid2">${num('sal', 'เงินเดือน')}${num('ot', 'ค่าล่วงเวลา (OT)')}</div>
-      <div class="grid2">${num('bonus', 'โบนัส')}${num('wht', 'ภาษีหัก ณ ที่จ่าย')}</div>
-      ${num('ss', 'ประกันสังคม')}
+      <div class="grid2">${num('bonus', 'โบนัส')}${num('extra', 'เงินพิเศษ')}</div>
+      <div class="grid2">${num('wht', 'ภาษีหัก ณ ที่จ่าย')}${num('ss', 'ประกันสังคม')}</div>
       ${!bulk && h.sal !== undefined ? `<button class="btn danger" data-act="histDel" data-m="${m}">ลบเดือนนี้</button>` : ''}
       <button class="btn primary" data-act="histSave" data-m="${m || ''}">บันทึก</button>`);
   }
@@ -1417,7 +1417,7 @@
     histSave: (el) => {
       const be = U.taxYear + 543, h = {};
       document.querySelectorAll('[data-hist]').forEach((i) => { h[i.dataset.hist] = Math.max(0, S(i.value) || 0); });
-      if (!h.sal && !h.ot && !h.bonus && !h.wht && !h.ss) { toast('ยังไม่ได้ใส่ตัวเลข'); return; }
+      if (!h.sal && !h.ot && !h.bonus && !h.extra && !h.wht && !h.ss) { toast('ยังไม่ได้ใส่ตัวเลข'); return; }
       ST.settings.taxHist = ST.settings.taxHist || {}; const Y = ST.settings.taxHist[be] = ST.settings.taxHist[be] || {};
       let ms = [Number(el.dataset.m)];
       if (!el.dataset.m) {
