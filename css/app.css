@@ -337,4 +337,9 @@ body.eco [class*="lg-"],body.eco .lg{animation-play-state:paused!important}
 .accmenu-box button.hl,.accmenu-box>button:active{background:var(--chip)}
 .accmenu-grid button.hl{background:var(--green);color:#fff}
 .tab{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.tab[data-to="acc"]{touch-action:none}
+.rad-cancel{width:52px;height:52px;margin-left:-26px;background:#2B303B;color:var(--text);border:1px solid var(--border);font-size:10px;z-index:1}
+.rad-cancel span{font-size:15px}
+#app{-webkit-user-select:none;user-select:none}
+input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text}
 .tab.hold{color:var(--green-t)}.tab.hold svg{transform:scale(1.15)}

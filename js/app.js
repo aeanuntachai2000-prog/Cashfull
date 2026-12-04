@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.8.1';
+  const VERSION = '1.8.2';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
@@ -1642,7 +1642,8 @@
       ['plan', 'asset', '◆', 'ทรัพย์สิน', '#2A2245', 'var(--purple-t)'], ['plan', 'tax', '%', 'ภาษี', 'var(--green-bg)', '#6FD8AE']];
     const rad = document.createElement('div'); rad.className = 'radial'; rad.hidden = true;
     rad.innerHTML = '<div class="radial-dim"></div>' + ITEMS.map(([to, k, ic, t, bg, fg]) =>
-      `<div class="rad" data-to="${to}" data-k="${k}" style="background:${bg};color:${fg}"><span>${ic}</span>${t}</div>`).join('');
+      `<div class="rad" data-to="${to}" data-k="${k}" style="background:${bg};color:${fg}"><span>${ic}</span>${t}</div>`).join('') +
+      '<div class="rad rad-cancel" data-cancel="1"><span>✕</span>ยกเลิก</div>';
     document.getElementById('app').appendChild(rad);
     let timer = null, open = false, sel = null;
     const items = () => Array.from(rad.querySelectorAll('.rad'));
@@ -1653,7 +1654,9 @@
       let pts = A.map((d) => ({ x: cx + R * Math.cos(d * Math.PI / 180), y: cy + R * Math.sin(d * Math.PI / 180) }));
       const over = Math.max(0, Math.max.apply(null, pts.map((p) => p.x)) - (W - 37)), under = Math.max(0, 37 - Math.min.apply(null, pts.map((p) => p.x)));
       pts = pts.map((p) => ({ x: p.x - over + under, y: p.y }));
-      items().forEach((el, i) => { el.style.left = pts[i].x + 'px'; el.style.bottom = (pts[i].y - 31) + 'px'; el.style.animationDelay = (i * 18) + 'ms'; });
+      items().forEach((el, i) => { if (el.dataset.cancel) return; el.style.left = pts[i].x + 'px'; el.style.bottom = (pts[i].y - 31) + 'px'; el.style.animationDelay = (i * 18) + 'ms'; });
+      // cancel sits right where the finger is, on top of the accounts tab
+      const cc = rad.querySelector('.rad-cancel'); cc.style.left = cx + 'px'; cc.style.bottom = (app.bottom - (r.top + r.height / 2) - 26) + 'px';
     };
     const pick = (x, y) => {
       let best = null, d = 1e9;
@@ -1663,21 +1666,26 @@
     const hl = (it) => { items().forEach((x) => x.classList.toggle('hl', x === it)); sel = it; };
     const close = () => { rad.hidden = true; tab.classList.remove('hold'); open = false; hl(null); };
     const choose = (it) => {
+      if (it.dataset.cancel) return;
       const to = it.dataset.to, k = it.dataset.k;
       if (to === 'plan') { U.planTab = k; if (k === 'budget') U.month = today.slice(0, 7); }
       go(to); $('#view').scrollTop = 0;
     };
-    let suppress = false;
     tab.addEventListener('contextmenu', (e) => e.preventDefault());
     tab.addEventListener('pointerdown', (e) => {
-      try { tab.setPointerCapture(e.pointerId); } catch (_) {}
-      open = false; suppress = false; clearTimeout(timer);
-      timer = setTimeout(() => { open = true; suppress = true; place(); rad.hidden = false; tab.classList.add('hold'); hl(items()[0]); vib(15); }, 380);
+      e.preventDefault(); try { tab.setPointerCapture(e.pointerId); } catch (_) {}
+      open = false; clearTimeout(timer);
+      timer = setTimeout(() => { open = true; place(); rad.hidden = false; tab.classList.add('hold'); hl(rad.querySelector('.rad-cancel')); vib(15); }, 380);
     });
     tab.addEventListener('pointermove', (e) => { if (!open) return; const it = pick(e.clientX, e.clientY); if (it !== sel) { hl(it); if (it) vib(8); } });
-    tab.addEventListener('pointerup', () => { clearTimeout(timer); if (!open) return; const it = sel; close(); if (it) choose(it); });
+    tab.addEventListener('pointerup', () => {
+      clearTimeout(timer);
+      if (!open) { if (U.screen !== 'acc') go('acc'); return; }
+      const it = sel; close(); if (it) choose(it);
+    });
     tab.addEventListener('pointercancel', () => { clearTimeout(timer); close(); });
-    tab.addEventListener('click', (e) => { if (suppress) { suppress = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    // taps are handled on pointerup; a keyboard press (no pointer) still opens the page
+    tab.addEventListener('click', (e) => { e.stopImmediatePropagation(); e.preventDefault(); if (e.detail === 0) go('acc'); }, true);
   })();
 
   // ---------- swipe left/right between tabs ----------
