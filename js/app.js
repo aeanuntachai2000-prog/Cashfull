@@ -5,13 +5,13 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.9.0';
+  const VERSION = '1.9.1';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
   document.body.classList.toggle('eco', window.CF_ECO);
   const CU = {}; let lastScreen = null;
-  let LENS = null, tabScrub = false; // liquid-glass tab bar (set up near the end)
+  let LENS = null, tabScrub = false, radOpen = false; // liquid-glass tab bar (set up near the end)
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
   // count-up numbers: <span data-cu="key" data-v="satang">
   function countUp(root, fresh) {
@@ -1666,7 +1666,7 @@
       return d < 56 ? best : null;
     };
     const hl = (it) => { items().forEach((x) => x.classList.toggle('hl', x === it)); sel = it; };
-    const close = () => { rad.hidden = true; tab.classList.remove('hold'); open = false; hl(null); };
+    const close = () => { rad.hidden = true; tab.classList.remove('hold'); open = false; radOpen = false; hl(null); };
     const choose = (it) => {
       if (it.dataset.cancel) return;
       const to = it.dataset.to, k = it.dataset.k;
@@ -1677,7 +1677,7 @@
     tab.addEventListener('pointerdown', (e) => {
       e.preventDefault(); try { tab.setPointerCapture(e.pointerId); } catch (_) {}
       open = false; clearTimeout(timer);
-      timer = setTimeout(() => { open = true; place(); rad.hidden = false; tab.classList.add('hold'); hl(rad.querySelector('.rad-cancel')); vib(15); }, 380);
+      timer = setTimeout(() => { open = true; radOpen = true; place(); rad.hidden = false; tab.classList.add('hold'); hl(rad.querySelector('.rad-cancel')); vib(15); }, 380);
     });
     tab.addEventListener('pointermove', (e) => { if (!open) { if (tabScrub) clearTimeout(timer); return; } const it = pick(e.clientX, e.clientY); if (it !== sel) { hl(it); if (it) vib(8); } });
     tab.addEventListener('pointerup', () => {
@@ -1733,6 +1733,7 @@
     });
     bar.addEventListener('pointermove', (e) => {
       if (!drag) return;
+      if (radOpen) { if (!drag.on) drag = null; return; }
       if (!drag.on) { if (Math.abs(e.clientX - drag.x0) < 10) return; drag.on = true; tabScrub = true; lens.classList.remove('off'); pressT = 1.12; if (x == null) { const t = tabs()[0]; w = slot(t).w; x = slot(t).x; } }
       const ts = tabs(), minX = slot(ts[0]).x, maxX = slot(ts[ts.length - 1]).x;
       tx = Math.max(minX - 6, Math.min(maxX + 6, e.clientX - drag.left - w / 2)); kick();
