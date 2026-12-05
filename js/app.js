@@ -5,12 +5,13 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.8.3';
+  const VERSION = '1.9.0';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
   document.body.classList.toggle('eco', window.CF_ECO);
   const CU = {}; let lastScreen = null;
+  let LENS = null, tabScrub = false; // liquid-glass tab bar (set up near the end)
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
   // count-up numbers: <span data-cu="key" data-v="satang">
   function countUp(root, fresh) {
@@ -164,6 +165,7 @@
     const oc = $('#accChips'), chipX = oc ? oc.scrollLeft : null;
     v.innerHTML = fn();
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.to === U.screen || (U.screen === 'plan' && t.dataset.to === 'acc')));
+    if (LENS) LENS.sync();
     const fresh = lastScreen !== U.screen; lastScreen = U.screen;
     if (U.screen === 'home') U.justSaved = false;
     countUp(v, fresh); drawArcs(v);
@@ -1677,15 +1679,77 @@
       open = false; clearTimeout(timer);
       timer = setTimeout(() => { open = true; place(); rad.hidden = false; tab.classList.add('hold'); hl(rad.querySelector('.rad-cancel')); vib(15); }, 380);
     });
-    tab.addEventListener('pointermove', (e) => { if (!open) return; const it = pick(e.clientX, e.clientY); if (it !== sel) { hl(it); if (it) vib(8); } });
+    tab.addEventListener('pointermove', (e) => { if (!open) { if (tabScrub) clearTimeout(timer); return; } const it = pick(e.clientX, e.clientY); if (it !== sel) { hl(it); if (it) vib(8); } });
     tab.addEventListener('pointerup', () => {
       clearTimeout(timer);
-      if (!open) { if (U.screen !== 'acc') go('acc'); return; }
+      if (!open) { if (!tabScrub && U.screen !== 'acc') go('acc'); return; }
       const it = sel; close(); if (it) choose(it);
     });
     tab.addEventListener('pointercancel', () => { clearTimeout(timer); close(); });
     // taps are handled on pointerup; a keyboard press (no pointer) still opens the page
     tab.addEventListener('click', (e) => { e.stopImmediatePropagation(); e.preventDefault(); if (e.detail === 0) go('acc'); }, true);
+  })();
+
+  // ---------- liquid-glass tab bar: a glass lens slides to the current tab, stretching as it moves;
+  //            drag along the bar and the lens follows your finger, lift to open that tab ----------
+  (function () {
+    const bar = document.querySelector('.tabbar'); if (!bar) return;
+    const lens = document.createElement('div'); lens.className = 'lens'; lens.setAttribute('aria-hidden', 'true');
+    bar.insertBefore(lens, bar.firstChild);
+    const tabs = () => Array.from(bar.querySelectorAll('.tab'));
+    const slot = (t) => ({ x: t.offsetLeft + 4, w: t.offsetWidth - 8 });
+    const current = () => tabs().find((t) => t.classList.contains('on'));
+    let x = null, v = 0, tx = 0, w = 0, raf = 0, drag = null, press = 1, pressT = 1;
+    const paint = () => {
+      const st = Math.min(0.45, Math.abs(v) / 38); // faster = longer and thinner, like a drop of liquid
+      lens.style.width = w + 'px';
+      lens.style.transform = `translateX(${x}px) scale(${(1 + st) * press}, ${(1 - st * 0.4) * press})`;
+      // light up the icon the lens is over
+      const mid = x + w / 2; tabs().forEach((t) => { const c = t.offsetLeft + t.offsetWidth / 2; t.classList.toggle('lit', Math.abs(c - mid) < t.offsetWidth * 0.45); });
+    };
+    const step = () => {
+      raf = 0;
+      if (RM) { x = tx; v = 0; press = pressT; paint(); return; }
+      const k = drag ? 0.35 : 0.14, c = drag ? 0.55 : 0.32; // spring: stiffer while the finger leads
+      v += (tx - x) * k; v *= (1 - c); x += v; press += (pressT - press) * 0.25;
+      paint();
+      if (Math.abs(tx - x) > 0.3 || Math.abs(v) > 0.3 || Math.abs(pressT - press) > 0.005) raf = requestAnimationFrame(step); else { x = tx; v = 0; press = pressT; paint(); }
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(step); };
+    LENS = {
+      sync() {
+        const t = current();
+        lens.classList.toggle('off', !t);
+        if (!t || drag) return;
+        const sl = slot(t); w = sl.w; tx = sl.x;
+        if (x == null || !bar.offsetWidth) { x = tx; paint(); } else kick();
+      }
+    };
+    addEventListener('resize', () => { x = null; LENS.sync(); });
+    // drag along the bar
+    bar.addEventListener('pointerdown', (e) => {
+      const t = e.target.closest('.tab'); if (!t) return;
+      drag = { x0: e.clientX, on: false, left: bar.getBoundingClientRect().left }; tabScrub = false;
+    });
+    bar.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      if (!drag.on) { if (Math.abs(e.clientX - drag.x0) < 10) return; drag.on = true; tabScrub = true; lens.classList.remove('off'); pressT = 1.12; if (x == null) { const t = tabs()[0]; w = slot(t).w; x = slot(t).x; } }
+      const ts = tabs(), minX = slot(ts[0]).x, maxX = slot(ts[ts.length - 1]).x;
+      tx = Math.max(minX - 6, Math.min(maxX + 6, e.clientX - drag.left - w / 2)); kick();
+    });
+    const end = (e, cancel) => {
+      if (!drag) return; const was = drag.on; drag = null; pressT = 1;
+      if (!was) { tabScrub = false; return; }
+      setTimeout(() => { tabScrub = false; }, 0);
+      const mid = x + w / 2;
+      const t = tabs().sort((a, b) => Math.abs(a.offsetLeft + a.offsetWidth / 2 - mid) - Math.abs(b.offsetLeft + b.offsetWidth / 2 - mid))[0];
+      if (!cancel && t) { vib(10); const to = t.dataset.to; if (to === 'plan' && U.screen !== 'plan') U.planTab = ''; if (to !== U.screen && !(to === 'acc' && U.screen === 'plan')) go(to); else LENS.sync(); }
+      else LENS.sync();
+      kick();
+    };
+    bar.addEventListener('pointerup', (e) => end(e, false));
+    bar.addEventListener('pointercancel', (e) => end(e, true));
+    bar.addEventListener('click', (e) => { if (tabScrub) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   })();
 
   // ---------- swipe left/right between tabs ----------

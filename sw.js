@@ -1,6 +1,6 @@
 /* Cashfull service worker: offline app shell. Bump VERSION on every release.
    Install fetches with cache:'reload' so a new version never fills its cache with files the browser cached earlier. */
-const VERSION = 'cashfull-v1.8.3';
+const VERSION = 'cashfull-v1.9.0';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/engine.js', 'js/store.js', 'js/xlsx.js', 'js/io.js', 'js/app.js', 'js/space.js', 'js/orbit.js', 'template.xlsx',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => {
