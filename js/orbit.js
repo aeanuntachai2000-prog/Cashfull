@@ -15,9 +15,12 @@
     const ctx = cv.getContext('2d');
     const st = { cv, ctx, info, data, W: 0, H: 0, dpr: 1, t0: performance.now(), sel: 0, hits: [], raf: 0, alive: true, born: performance.now() };
     // build planets: top 5 + others
-    const cats = data.cats.slice(0, 5);
-    const rest = data.cats.slice(5).reduce((s, c) => s + c.v, 0);
-    const restPrev = data.cats.slice(5).reduce((s, c) => s + (c.prev || 0), 0);
+    // a category the user named "อื่น ๆ" joins the others bucket, so only one "อื่น ๆ" planet ever shows
+    const isOther = (c) => /^อื่น\s*ๆ?$/.test(String(c.name).trim());
+    const named = data.cats.filter((c) => !isOther(c)), extra = named.slice(5).concat(data.cats.filter(isOther));
+    const cats = named.slice(0, 5);
+    const rest = extra.reduce((s, c) => s + c.v, 0);
+    const restPrev = extra.reduce((s, c) => s + (c.prev || 0), 0);
     if (rest) cats.push({ name: 'อื่น ๆ', v: rest, prev: restPrev });
     const tot = cats.reduce((s, c) => s + c.v, 0) || 1;
     st.planets = cats.map((c, i) => ({ ...c, share: c.v / tot, color: c.name === 'อื่น ๆ' ? '#D7DEEA' : COLORS[Math.min(i, COLORS.length - 2)], phase: i * 2.1 + 0.6, band: i % 2 === 1, ring: i === 0 }));

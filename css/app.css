@@ -203,7 +203,7 @@ input,select{-webkit-appearance:none;appearance:none}
 .seg button:active,.monthbar button:active{transform:scale(.94)}
 .list-row:active{transform:scale(.985)}
 .tab svg{transition:transform .25s cubic-bezier(.3,1.6,.5,1)}
-.tab.on svg{transform:translateY(-2px) scale(1.08)}
+.tab.on svg{transform:scale(1.08)}
 .tab:active svg{transform:scale(.85)}
 .gb{transform-box:fill-box;transform-origin:50% 100%;animation:grow .55s cubic-bezier(.2,.9,.25,1.1) both}
 .gl{stroke-dasharray:1;animation:drawl .8s cubic-bezier(.4,0,.2,1) both}
@@ -348,3 +348,6 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
   -webkit-backdrop-filter:blur(3px) saturate(190%) brightness(1.18);backdrop-filter:blur(3px) saturate(190%) brightness(1.18);transition:opacity .25s}
 .lens::after{content:"";position:absolute;left:14%;right:14%;top:3px;height:38%;border-radius:20px;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0))}
 .lens.off{opacity:0}
+/* tab label sits snug under its icon */
+.tab{gap:0;line-height:1.05;padding-top:1px}
+.tab svg{margin-bottom:1px}

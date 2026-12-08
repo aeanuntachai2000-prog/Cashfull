@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.9.1';
+  const VERSION = '1.9.2';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
@@ -268,7 +268,8 @@
   }
   const PALETTE = ['#3DD598', '#5B82FF', '#E8833A', '#C2AEFF', '#6B7280'];
   function donut(cats) {
-    const top = cats.slice(0, 4), rest = cats.slice(4).reduce((s, c) => s + c.v, 0);
+    const isOther = (c) => /^อื่น\s*ๆ?$/.test(String(c.name).trim()), named = cats.filter((c) => !isOther(c));
+    const top = named.slice(0, 4), rest = named.slice(4).concat(cats.filter(isOther)).reduce((s, c) => s + c.v, 0);
     const items = top.concat(rest ? [{ name: 'อื่น ๆ', v: rest }] : []);
     const tot = items.reduce((s, c) => s + c.v, 0), Cc = 2 * Math.PI * 40;
     let off = 0, arcs = '';
@@ -606,7 +607,7 @@
     const st = planStats(), short = { budget: 'งบเหลือ', debt: 'หนี้', asset: 'ทรัพย์สิน', tax: 'ภาษี' };
     return `<div class="card col" style="gap:6px;padding:10px 12px">
       <button class="row sb" style="border:0;background:none;padding:0;color:inherit" data-act="go" data-to="plan"><span style="font-size:13px;font-weight:500">แผนการเงิน</span><span class="xs muted">ดูทั้งหมด ›</span></button>
-      <div class="planstrip">${PLAN.map(([k]) => { const x = st[k]; return `<button data-act="planOpen" data-k="${k}"><span class="xs muted">${k === 'tax' && x.v !== '–' ? (x.cls === 'neg' ? 'ภาษีจ่าย' : 'ภาษีคืน') : k === 'budget' && x.cls === 'neg' ? 'เกินงบ' : short[k]}</span><span class="n ${x.cls || ''}">${x.v}</span></button>`; }).join('')}</div></div>`;
+      <div class="planstrip">${PLAN.map(([k]) => { const x = st[k]; return `<button data-act="planOpen" data-k="${k}"><span class="xs muted">${k === 'tax' && x.v !== '–' ? (x.cls === 'neg' ? 'ภาษีจ่าย' : 'ภาษีคืน') : k === 'budget' && x.cls === 'neg' ? 'เกินงบ' : short[k]}</span><span class="n ${x.cls || ''}">${String(x.v).replace(/\.\d+$/, '')}</span></button>`; }).join('')}</div></div>`;
   }
   function journalView() {
     const list = C.journal(ST, U.from, U.to);
