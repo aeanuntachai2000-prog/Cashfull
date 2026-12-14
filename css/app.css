@@ -214,6 +214,7 @@ input,select{-webkit-appearance:none;appearance:none}
 @keyframes bump{50%{transform:scale(1.06)}}
 .sheet{animation:sheetUp .42s cubic-bezier(.2,1.15,.35,1) both!important;touch-action:pan-y}
 .sheet.drag{animation:none!important;transition:none}
+.sheet.settled{animation:none!important}
 .sheet-wrap.closing .sheet{animation:sheetDown .2s ease-in both!important}
 .sheet-wrap.closing .sheet-dim{animation:fadeOut .2s both}
 @keyframes sheetUp{from{transform:translateY(100%)}}

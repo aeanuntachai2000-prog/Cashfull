@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.9.2';
+  const VERSION = '1.9.3';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
@@ -132,7 +132,7 @@
   function sheet(html) {
     clearTimeout(closeT);
     const w = $('#sheet'), sh = w.querySelector('.sheet');
-    w.classList.remove('closing'); sh.style.transform = ''; sh.classList.remove('drag');
+    w.classList.remove('closing'); sh.style.transform = ''; sh.classList.remove('drag', 'settled');
     sh.innerHTML = '<div class="grab"></div>' + html; sh.scrollTop = 0; w.hidden = false;
   }
   function closeSheet() {
@@ -143,6 +143,9 @@
   }
   (function () {
     const sh = $('#sheet .sheet'); let y0 = null, dy = 0, t0 = 0;
+    // once the sheet has slid up, switch its entry animation off for good: otherwise touching the top of the sheet
+    // (the drag zone) restarts it, the sheet jumps down under the finger and the tap lands on the backdrop and closes it
+    sh.addEventListener('animationend', (e) => { if (e.target === sh && e.animationName === 'sheetUp') sh.classList.add('settled'); });
     sh.addEventListener('pointerdown', (e) => {
       if (sh.scrollTop > 0 || e.target.closest('input,select,textarea')) return;
       if (e.clientY - sh.getBoundingClientRect().top > 70) return;
