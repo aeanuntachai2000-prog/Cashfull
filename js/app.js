@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.9.3';
+  const VERSION = '1.10.0';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
@@ -53,8 +53,79 @@
   // ---------- persistence ----------
   let saving = Promise.resolve();
   function persist() {
-    saving = saving.then(() => Store.save(ST)).catch(() => toast('บันทึกลงเครื่องไม่สำเร็จ ลองสำรองข้อมูลไว้ก่อน'));
+    saving = saving.then(() => Store.save(ST, LINK)).catch(() => toast('บันทึกลงเครื่องไม่สำเร็จ ลองสำรองข้อมูลไว้ก่อน'));
+    if (SYNC) SYNC.changed();
     return saving;
+  }
+
+  // ---------- Google Sheets sync ----------
+  let LINK = null;          // { key, url, sheet, mark }: saved next to the state, only on this device
+  let SYNC = null, syncMsg = '', syncBad = false, askDone = null, askOk = false;
+  const linked = () => !!(LINK && LINK.url);
+  const syncText = () => {
+    if (!linked()) return 'บันทึกในแอปแล้วขึ้นตารางเอง ใช้ได้หลายเครื่อง';
+    if (syncMsg) return syncMsg;
+    const at = LINK.mark && LINK.mark.at;
+    return at ? 'บันทึกในตารางแล้ว ' + new Date(at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'เชื่อมแล้ว';
+  };
+  const syncBanner = () => (syncBad && navigator.onLine !== false ? syncMsg : '');
+  function syncPaint() {
+    const a = $('#syncSub'), b = $('#syncBan');
+    if (a) a.textContent = syncText();
+    if (b) { b.hidden = !syncBanner(); b.firstElementChild.textContent = syncBanner(); }
+  }
+  const isBlank = (st) => !st.txns.length && JSON.stringify(st.accounts) === JSON.stringify(C.newState().accounts) && !Object.keys(st.budgets || {}).length;
+  const stateSum = (st) => { const l = C.live(st), d = l.map((t) => t.date).sort().pop(); return `${l.length} รายการ${d ? ' ล่าสุดวันที่ ' + C.thDate(d, true) : ''}`; };
+  function syncStart() {
+    if (SYNC) SYNC.close();
+    SYNC = null; syncMsg = ''; syncBad = false;
+    if (!linked()) return;
+    SYNC = window.CFSync.create({
+      remote: window.CFSheets.open(LINK), mark: LINK.mark, state: () => ST, blank: isBlank, parse: (t) => C.importData(t),
+      note: (mark) => { LINK.mark = mark; saving = saving.then(() => Store.save(ST, LINK)); return saving; },
+      use: (st, mark) => {
+        ST = st; LINK.mark = mark; saving = saving.then(() => Store.save(ST, LINK));
+        const el = document.activeElement, typing = el && /^(INPUT|SELECT)$/.test(el.tagName);
+        if (U.screen !== 'entry' && $('#sheet').hidden && !typing) render();
+        toast('อัปเดตข้อมูลจากตารางแล้ว');
+        return saving;
+      },
+      // asked only after the user taps, so it never interrupts an entry
+      ask: (q) => {
+        if (!askOk) return ''; askOk = false;
+        return new Promise((res) => {
+          sheet(`<h3>ข้อมูลสองชุดไม่ตรงกัน</h3><div class="small muted" style="line-height:1.6">มีการแก้ทั้งในเครื่องนี้และในอีกเครื่อง เลือกชุดที่จะใช้ต่อ อีกชุดเก็บไว้ในประวัติของตาราง ไม่ถูกลบ</div>
+            <button class="btn row sb" style="height:auto;padding:10px 14px" data-act="syncPick" data-k="cloud"><span style="text-align:left">ใช้ชุดในตาราง<br><span class="xs muted">${stateSum(q.cloud)} · บันทึก ${new Date(q.at).toLocaleString('th-TH')}</span></span></button>
+            <button class="btn row sb" style="height:auto;padding:10px 14px" data-act="syncPick" data-k="local"><span style="text-align:left">ใช้ชุดในเครื่องนี้<br><span class="xs muted">${stateSum(q.local)}</span></span></button>
+            <button class="btn" data-act="closeSheet">ยังไม่เลือก</button>`);
+          askDone = res;
+        });
+      },
+      status: (t, bad) => { syncMsg = t; syncBad = !!bad; syncPaint(); }
+    });
+    SYNC.sync();
+  }
+  function linkSheet() {
+    if (linked()) {
+      sheet(`<h3>Google Sheets</h3><div class="small muted" style="line-height:1.6">${esc(syncText())}</div>
+        ${LINK.sheet ? `<a class="btn row sb" style="text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(LINK.sheet)}">เปิดตาราง<span class="dim">›</span></a>` : ''}
+        <button class="btn" data-act="syncNow">ซิงก์ตอนนี้</button>
+        <button class="btn" data-act="linkCode">คัดลอกรหัสเชื่อมต่อสำหรับเครื่องอื่น</button>
+        <div class="xs muted" style="line-height:1.6">ใครมีรหัสนี้จะอ่านและแก้ข้อมูลได้ อย่าส่งให้ผู้อื่น · แก้ตัวเลขในตารางไม่ย้อนกลับเข้าแอป และจะถูกเขียนทับเมื่อบันทึกครั้งถัดไป</div>
+        <button class="btn danger" data-act="unlink">เลิกเชื่อมเครื่องนี้</button>`);
+      return;
+    }
+    sheet(`<h3>เชื่อม Google Sheets</h3>
+      <div class="small muted" style="line-height:1.7">1. สร้างไฟล์ใหม่ใน Google Sheets แล้วเปิดเมนู ส่วนขยาย → Apps Script (ทำในคอมจะง่ายกว่า)<br>2. ลบโค้ดเดิม วางโค้ดจากปุ่มนี้ แล้วกดบันทึก</div>
+      <button class="btn" data-act="linkScript">คัดลอกโค้ด</button>
+      <div class="small muted" style="line-height:1.7">3. กด Deploy → New deployment → Web app<br>ตั้ง Execute as เป็น Me และ Who has access เป็น Anyone แล้วกดอนุญาต<br>4. คัดลอก Web app URL มาวางที่นี่ หรือวางรหัสเชื่อมต่อจากเครื่องที่เชื่อมไว้แล้ว</div>
+      ${field('Web app URL หรือรหัสเชื่อมต่อ', '<input class="input" id="linkIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">')}
+      <div class="bad" id="linkErr" style="text-align:left" hidden></div>
+      <button class="btn primary" data-act="linkGo">เชื่อม</button>`);
+  }
+  async function copyText(t, ok) {
+    try { await navigator.clipboard.writeText(t); toast(ok); }
+    catch (_) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); const y = document.execCommand('copy'); a.remove(); toast(y ? ok : 'คัดลอกไม่ได้'); }
   }
 
   // ---------- helpers ----------
@@ -136,6 +207,7 @@
     sh.innerHTML = '<div class="grab"></div>' + html; sh.scrollTop = 0; w.hidden = false;
   }
   function closeSheet() {
+    if (askDone) { const f = askDone; askDone = null; f(''); }
     const w = $('#sheet'); if (w.hidden) return;
     const done = () => { w.hidden = true; w.classList.remove('closing'); w.style.zIndex = ''; w.querySelector('.sheet').style.transform = ''; };
     if (RM) { done(); return; }
@@ -332,10 +404,11 @@
     const cats = C.expenseByCat(ST, ms, me);
     const fresh = !C.live(ST).length;
     const lb = ST.settings.lastBackup;
-    const needBackup = !fresh && (!lb || (Date.now() - lb) > 30 * 864e5);
+    const needBackup = !fresh && !linked() && (!lb || (Date.now() - lb) > 30 * 864e5);
     return `<div class="page home">
       <div class="row sb"><div class="row">${logoSVG(logoMode(pt), U.justSaved)}<span class="brand">Cashfull</span></div>
         <button class="iconbtn" data-act="hide" aria-label="ซ่อนหรือแสดงตัวเลข">${U.hide ? EYE_OFF : EYE}</button></div>
+      <button class="banner" id="syncBan" data-act="syncNow" ${syncBanner() ? '' : 'hidden'}><span>${esc(syncBanner())}</span><span>›</span></button>
       ${needBackup ? `<button class="banner" data-act="backup"><span>ยังไม่ได้สำรองข้อมูล${lb ? 'มากกว่า 30 วัน' : ''} แตะเพื่อสำรองตอนนี้</span><span>›</span></button>` : ''}
       ${fresh ? `<div class="card col"><div style="font-weight:600">เริ่มต้นใช้ Cashfull</div>
         <div class="small muted" style="line-height:1.6">1. ตั้งยอดยกมา: ใส่เงินที่มีอยู่ตอนนี้ในแต่ละบัญชี<br>2. กดปุ่ม + เพื่อบันทึกรายการแรก (กดค้างเพื่อเลือกรายรับหรือโอน)</div>
@@ -1100,6 +1173,7 @@
         + sRow({ ico: 'play', col: '#3F8CFF', t: 'ดูหน้าเปิดแอปอีกครั้ง', act: 'replaySplash' }))}
       ${sSec('ความปลอดภัย',
         sRow({ ico: 'lock', col: '#6B7280', t: 'ล็อกแอปด้วย PIN', sub: ST.settings.pinHash ? 'เปิดอยู่ · ต้องใส่ PIN ทุกครั้งที่เปิดแอป' : 'ปิดอยู่', act: 'pin', right: `<span class="switch ${ST.settings.pinHash ? 'on' : ''}"></span>` }))}
+      ${sSec('ตารางออนไลน์', sRow({ ico: 'up', col: '#1F9D55', t: 'Google Sheets', sub: `<span id="syncSub">${esc(syncText())}</span>`, act: 'linkSheet' }))}
       ${sSec('Excel',
         sRow({ ico: 'down', col: '#1F9D55', t: 'นำเข้าจาก Excel / CSV', sub: 'ใช้ชีต "รายการ" ในแม่แบบ', act: 'xlImport' })
         + sRow({ ico: 'up', col: '#1F9D55', t: 'ส่งออกเป็น Excel', sub: 'แก้แล้วนำเข้ากลับได้', act: 'xlExport' })
@@ -1107,7 +1181,7 @@
       ${sSec('สำรองข้อมูล',
         sRow({ ico: 'save', col: days == null || days > 7 ? '#E8743C' : '#2F9E74', t: 'สำรองข้อมูลเป็นไฟล์', sub: lb ? `ล่าสุด ${new Date(lb).toLocaleDateString('th-TH')}${days > 0 ? ' · ' + days + ' วันที่แล้ว' : ' · วันนี้'}` : 'ยังไม่เคยสำรอง', act: 'backup' })
         + sRow({ ico: 'back', col: '#3F8CFF', t: 'กู้คืนจากไฟล์', sub: 'แทนที่ข้อมูลทั้งหมดในเครื่องนี้', act: 'restore' }),
-        'ข้อมูลเก็บในเครื่องนี้เท่านั้น ไม่ได้ส่งขึ้นอินเทอร์เน็ต สำรองไว้เป็นประจำ')}
+        linked() ? 'ข้อมูลเก็บในเครื่องนี้และในไฟล์ Google Sheets ของคุณ' : 'ข้อมูลเก็บในเครื่องนี้เท่านั้น ไม่ได้ส่งขึ้นอินเทอร์เน็ต สำรองไว้เป็นประจำ')}
       ${sSec('', sRow({ ico: 'trash', col: '#D9443F', t: 'ล้างข้อมูลทั้งหมด', danger: true, act: 'wipe' }))}
       <div class="sabout">${LOGO}<div style="font-weight:600;margin-top:6px">Cashfull</div><div class="xs muted">เวอร์ชัน ${VERSION} · ${C.live(ST).length} รายการ</div></div>
       <input type="file" id="restoreFile" hidden>
@@ -1536,6 +1610,26 @@
       $('#sheet').style.zIndex = 45;
     },
     backup: doBackup,
+    linkSheet: linkSheet,
+    linkScript: () => {
+      if (!LINK) { LINK = { key: window.CFSheets.newKey() }; persist(); }
+      copyText(window.CFSheets.script(LINK.key), 'คัดลอกโค้ดแล้ว');
+    },
+    linkGo: async (el) => {
+      const err = $('#linkErr'), fail = (m2) => { err.textContent = m2; err.hidden = false; el.disabled = false; el.textContent = 'เชื่อม'; };
+      let cfg; try { cfg = window.CFSheets.parseCode($('#linkIn').value, LINK && LINK.key); } catch (e) { fail(e.message); return; }
+      err.hidden = true; el.disabled = true; el.textContent = 'กำลังเชื่อม…';
+      let h; try { h = await window.CFSheets.open(cfg).head(); } catch (e) { fail(e.message); return; }
+      LINK = { url: cfg.url, key: cfg.key, sheet: /^https:\/\/docs\.google\.com\//.test(h.sheet || '') ? h.sheet : '', mark: null };
+      await persist(); closeSheet(); toast('เชื่อมตารางแล้ว'); askOk = true; syncStart(); render();
+    },
+    linkCode: () => copyText(window.CFSheets.code(LINK), 'คัดลอกรหัสแล้ว'),
+    unlink: (el) => {
+      if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'แตะอีกครั้งเพื่อเลิกเชื่อม (ข้อมูลไม่ถูกลบ)'; return; }
+      if (SYNC) SYNC.close(); SYNC = null; LINK = null; syncMsg = ''; syncBad = false; persist(); closeSheet(); toast('เลิกเชื่อมแล้ว'); render();
+    },
+    syncNow: () => { closeSheet(); askOk = true; SYNC.recheck().then((ok) => { askOk = false; if (ok) toast('ข้อมูลตรงกับตารางแล้ว'); }); },
+    syncPick: (el) => { const f = askDone; askDone = null; closeSheet(); if (f) f(el.dataset.k); },
     xlImport: () => $('#xlFile').click(),
     xlExport: exportSheet,
     xlExportGo: exportGo,
@@ -1544,10 +1638,11 @@
     xlImportGo: importGo,
     restore: () => $('#restoreFile').click(),
     restoreYes: async () => { ST = pendingRestore; pendingRestore = null; await persist(); closeSheet(); toast('กู้คืนข้อมูลแล้ว'); render(); },
-    wipe: () => sheet(`<h3>ล้างข้อมูลทั้งหมด?</h3><div class="small muted" style="line-height:1.6">รายการ ผังบัญชี และการตั้งค่าทั้งหมดในเครื่องนี้จะถูกลบ ย้อนกลับไม่ได้ ควรสำรองข้อมูลก่อน</div>
+    wipe: () => sheet(`<h3>ล้างข้อมูลทั้งหมด?</h3><div class="small muted" style="line-height:1.6">รายการ ผังบัญชี และการตั้งค่าทั้งหมดในเครื่องนี้จะถูกลบ ย้อนกลับไม่ได้ ${linked() ? 'และเลิกเชื่อมตาราง (ข้อมูลในตารางยังอยู่) ควรคัดลอกรหัสเชื่อมต่อหรือสำรองข้อมูลก่อน' : 'ควรสำรองข้อมูลก่อน'}</div>
       <div class="grid2"><button class="btn" data-act="closeSheet">ยกเลิก</button><button class="btn danger" data-act="wipeSure">ล้างข้อมูล</button></div>`),
     wipeSure: async (el) => {
       if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'แตะอีกครั้งเพื่อยืนยัน'; return; }
+      if (SYNC) SYNC.close(); SYNC = null; LINK = null; // the copy in Google Sheets stays
       ST = C.newState(); await persist(); closeSheet(); $('#sheet').style.zIndex = ''; $('#lock').hidden = true; pinMode = null; toast('ล้างข้อมูลแล้ว'); go('home');
     },
     replaySplash: () => playSplash()
@@ -1817,9 +1912,10 @@
     let d = null;
     try { d = await Store.load(); } catch (_) {}
     try { ST = d ? C.importData(JSON.stringify(d)) : C.newState(); } catch (e) { ST = C.newState(); toast('ข้อมูลเดิมเสียหาย เริ่มใหม่ (กู้คืนจากไฟล์สำรองได้ในตั้งค่า)'); }
+    LINK = await Store.loadMark().catch(() => null);
     if (!d) persist();
     Store.persist();
-    render();
+    render(); syncStart();
     if (ST.settings.pinHash) showLock('unlock');
     // updates: check for a new version whenever the app comes back to the screen, and reload once the new one takes over
     if ('serviceWorker' in navigator && location.protocol === 'https:') {

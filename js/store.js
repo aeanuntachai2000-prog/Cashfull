@@ -1,7 +1,8 @@
-/* Persistent storage: IndexedDB (single record), localStorage fallback. */
+/* Persistent storage: IndexedDB, localStorage fallback.
+   The state and its sync mark (which cloud revision it came from) are written in one transaction so they always match. */
 (function (root) {
   'use strict';
-  const DB = 'cashfull', STORE = 'kv', KEY = 'state';
+  const DB = 'cashfull', STORE = 'kv', KEY = 'state', MARK = 'sync';
   let dbp = null;
   function open() {
     if (dbp) return dbp;
@@ -14,32 +15,37 @@
     });
     return dbp;
   }
-  async function load() {
+  async function get(key) {
     try {
       const db = await open();
       return await new Promise((res, rej) => {
-        const q = db.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
+        const q = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
         q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error);
       });
     } catch (e) {
-      try { const s = localStorage.getItem('cashfull:' + KEY); return s ? JSON.parse(s) : null; } catch (_) { return null; }
+      try { const s = localStorage.getItem('cashfull:' + key); return s ? JSON.parse(s) : null; } catch (_) { return null; }
     }
   }
-  async function save(state) {
+  const load = () => get(KEY), loadMark = () => get(MARK);
+  async function save(state, mark) {
     try {
       const db = await open();
       await new Promise((res, rej) => {
-        const tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).put(state, KEY);
-        tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+        const tx = db.transaction(STORE, 'readwrite'), s = tx.objectStore(STORE);
+        s.put(state, KEY);
+        if (mark) s.put(mark, MARK); else s.delete(MARK);
+        tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error);
       });
     } catch (e) {
-      try { localStorage.setItem('cashfull:' + KEY, JSON.stringify(state)); } catch (_) { throw e; }
+      try {
+        localStorage.setItem('cashfull:' + KEY, JSON.stringify(state));
+        if (mark) localStorage.setItem('cashfull:' + MARK, JSON.stringify(mark)); else localStorage.removeItem('cashfull:' + MARK);
+      } catch (_) { throw e; }
     }
   }
   async function persist() {
     try { if (navigator.storage && navigator.storage.persist) return await navigator.storage.persist(); } catch (_) {}
     return false;
   }
-  root.Store = { load, save, persist };
+  root.Store = { load, loadMark, save, persist };
 })(window);
