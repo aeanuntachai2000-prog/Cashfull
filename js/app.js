@@ -5,7 +5,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const S = C.toSatang;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VERSION = '1.10.0';
+  const VERSION = '1.11.0';
   const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // power saving mode (device-only preference)
   window.CF_ECO = (function () { try { return localStorage.getItem('cf.eco') === '1'; } catch (_) { return false; } })();
@@ -59,16 +59,24 @@
   }
 
   // ---------- Google Sheets sync ----------
+  const BOX = window.CFInbox;
   let LINK = null;          // { key, url, sheet, mark }: saved next to the state, only on this device
   let SYNC = null, syncMsg = '', syncBad = false, askDone = null, askOk = false;
   const linked = () => !!(LINK && LINK.url);
   const syncText = () => {
     if (!linked()) return 'บันทึกในแอปแล้วขึ้นตารางเอง ใช้ได้หลายเครื่อง';
     if (syncMsg) return syncMsg;
+    if (LINK.v < window.CFSheets.VERSION) return 'อัปเดตโค้ดในตารางเพื่อแก้จากตารางได้ แตะเพื่อดูวิธี';
+    const wait = BOX.waiting(ST); if (wait) return `มี ${wait} รายการจากตารางรอตรวจ`;
     const at = LINK.mark && LINK.mark.at;
     return at ? 'บันทึกในตารางแล้ว ' + new Date(at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'เชื่อมแล้ว';
   };
-  const syncBanner = () => (syncBad && navigator.onLine !== false ? syncMsg : '');
+  const syncBanner = () => {
+    if (syncBad && navigator.onLine !== false) return syncMsg;
+    const n = linked() ? BOX.waiting(ST) : 0; return n ? `มี ${n} รายการจากตารางรอตรวจ` : '';
+  };
+  const calm = () => { const el = document.activeElement; return U.screen !== 'entry' && $('#sheet').hidden && !(el && /^(INPUT|SELECT)$/.test(el.tagName)); };
+  const tookText = (n) => 'รับจากตารางแล้ว' + (n.add ? ` เพิ่ม ${n.add}` : '') + (n.edit ? ` แก้ ${n.edit}` : '') + ' รายการ';
   function syncPaint() {
     const a = $('#syncSub'), b = $('#syncBan');
     if (a) a.textContent = syncText();
@@ -85,11 +93,18 @@
       note: (mark) => { LINK.mark = mark; saving = saving.then(() => Store.save(ST, LINK)); return saving; },
       use: (st, mark) => {
         ST = st; LINK.mark = mark; saving = saving.then(() => Store.save(ST, LINK));
-        const el = document.activeElement, typing = el && /^(INPUT|SELECT)$/.test(el.tagName);
-        if (U.screen !== 'entry' && $('#sheet').hidden && !typing) render();
+        if (calm()) render();
         toast('อัปเดตข้อมูลจากตารางแล้ว');
         return saving;
       },
+      merge: (base, cur, mark) => {
+        BOX.ingest(ST, base, cur); const n = BOX.settle(ST);
+        LINK.mark = mark; saving = saving.then(() => Store.save(ST, LINK));
+        if (n.add || n.edit) toast(tookText(n));
+        if (calm()) render();
+        return saving;
+      },
+      settle: () => { const n = BOX.settle(ST); if (n.add || n.edit) { toast(tookText(n)); if (calm()) render(); } },
       // asked only after the user taps, so it never interrupts an entry
       ask: (q) => {
         if (!askOk) return ''; askOk = false;
@@ -108,10 +123,12 @@
   function linkSheet() {
     if (linked()) {
       sheet(`<h3>Google Sheets</h3><div class="small muted" style="line-height:1.6">${esc(syncText())}</div>
+        ${LINK.v < window.CFSheets.VERSION ? `<div class="card col" style="background:var(--bg)"><div class="small" style="line-height:1.7">อัปเดตโค้ดเพื่อให้แก้และเพิ่มรายการในตารางได้<br>1. คัดลอกโค้ด แล้ววางแทนโค้ดเดิมใน Apps Script และบันทึก<br>2. กด Deploy → Manage deployments → ไอคอนดินสอ → Version เลือก New version → Deploy</div><button class="btn primary" data-act="linkScript">คัดลอกโค้ด</button></div>` : ''}
+        ${BOX.waiting(ST) ? `<button class="btn primary" data-act="inbox">ตรวจ ${BOX.waiting(ST)} รายการจากตาราง</button>` : ''}
         ${LINK.sheet ? `<a class="btn row sb" style="text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(LINK.sheet)}">เปิดตาราง<span class="dim">›</span></a>` : ''}
         <button class="btn" data-act="syncNow">ซิงก์ตอนนี้</button>
         <button class="btn" data-act="linkCode">คัดลอกรหัสเชื่อมต่อสำหรับเครื่องอื่น</button>
-        <div class="xs muted" style="line-height:1.6">ใครมีรหัสนี้จะอ่านและแก้ข้อมูลได้ อย่าส่งให้ผู้อื่น · แก้ตัวเลขในตารางไม่ย้อนกลับเข้าแอป และจะถูกเขียนทับเมื่อบันทึกครั้งถัดไป</div>
+        <div class="xs muted" style="line-height:1.6">ใครมีรหัสนี้จะอ่านและแก้ข้อมูลได้ อย่าส่งให้ผู้อื่น · แก้หรือเพิ่มแถวในชีต รายการ ได้ แอปรับเข้าเมื่อเปิดอยู่ ชีตสรุปและยอดบัญชีแก้ไม่ได้</div>
         <button class="btn danger" data-act="unlink">เลิกเชื่อมเครื่องนี้</button>`);
       return;
     }
@@ -122,6 +139,20 @@
       ${field('Web app URL หรือรหัสเชื่อมต่อ', '<input class="input" id="linkIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">')}
       <div class="bad" id="linkErr" style="text-align:left" hidden></div>
       <button class="btn primary" data-act="linkGo">เชื่อม</button>`);
+  }
+  function inboxSheet() {
+    const b = ST.inbox; if (!b) { closeSheet(); return; }
+    const amt = (r) => { const n = window.CFIO.parseNum(r[6]); return n > 0 ? C.fmt(Math.round(n * 100), { dec: 2 }) : esc(r[6]); };
+    const line = (r) => `<div class="kv small"><span>${esc([r[0], r[2] || r[3], r[4]].filter(Boolean).join(' · '))}</span><span class="n">${amt(r)}</span></div>`;
+    sheet(`<h3>รายการจากตาราง</h3>
+      ${b.edits.slice(0, 30).map((e) => `<div class="card col" style="gap:6px;background:var(--bg)">${e.rows.map(line).join('')}<div class="xs" style="color:var(--amber-t)">${esc(e.msg || 'รอตรวจ')}</div>
+        <div class="grid2"><button class="btn sm" data-act="inboxDrop" data-k="${esc(e.id)}">${e.isNew || e.clash === 'gone' ? 'ทิ้งแถวนี้' : 'ใช้ค่าในแอป'}</button>${e.clash ? `<button class="btn sm primary" data-act="inboxTake" data-k="${esc(e.id)}">ใช้ค่าจากตาราง</button>` : ''}</div></div>`).join('')}
+      ${b.edits.length > 30 ? `<div class="xs muted">และอีก ${b.edits.length - 30} รายการ</div>` : ''}
+      ${b.edits.some((e) => !e.clash) ? '<div class="xs muted" style="line-height:1.6">แถวที่ข้อมูลไม่ครบหรือผิด แก้ในตารางได้เลย แล้วแอปจะรับเข้าเอง</div>' : ''}
+      ${b.del.length ? `<div class="card col" style="gap:6px;background:var(--bg)"><div class="small" style="font-weight:600">ถูกลบในตาราง ${b.del.length} รายการ</div>
+        ${b.del.slice(0, 30).map((id) => { const t = BOX.txn(ST, id); return t ? `<div class="kv small"><span>${C.thDate(t.date)} · ${esc(t.name)}</span><span class="n">${C.fmt(C.txnTotal(t), { dec: 2 })}</span></div>` : ''; }).join('')}
+        ${b.del.length > 30 ? `<div class="xs muted">และอีก ${b.del.length - 30} รายการ</div>` : ''}
+        <div class="grid2"><button class="btn sm" data-act="inboxKeep">เก็บไว้</button><button class="btn sm danger" data-act="inboxDel">ลบในแอปด้วย</button></div></div>` : ''}`);
   }
   async function copyText(t, ok) {
     try { await navigator.clipboard.writeText(t); toast(ok); }
@@ -408,7 +439,7 @@
     return `<div class="page home">
       <div class="row sb"><div class="row">${logoSVG(logoMode(pt), U.justSaved)}<span class="brand">Cashfull</span></div>
         <button class="iconbtn" data-act="hide" aria-label="ซ่อนหรือแสดงตัวเลข">${U.hide ? EYE_OFF : EYE}</button></div>
-      <button class="banner" id="syncBan" data-act="syncNow" ${syncBanner() ? '' : 'hidden'}><span>${esc(syncBanner())}</span><span>›</span></button>
+      <button class="banner" id="syncBan" data-act="syncTap" ${syncBanner() ? '' : 'hidden'}><span>${esc(syncBanner())}</span><span>›</span></button>
       ${needBackup ? `<button class="banner" data-act="backup"><span>ยังไม่ได้สำรองข้อมูล${lb ? 'มากกว่า 30 วัน' : ''} แตะเพื่อสำรองตอนนี้</span><span>›</span></button>` : ''}
       ${fresh ? `<div class="card col"><div style="font-weight:600">เริ่มต้นใช้ Cashfull</div>
         <div class="small muted" style="line-height:1.6">1. ตั้งยอดยกมา: ใส่เงินที่มีอยู่ตอนนี้ในแต่ละบัญชี<br>2. กดปุ่ม + เพื่อบันทึกรายการแรก (กดค้างเพื่อเลือกรายรับหรือโอน)</div>
@@ -1620,7 +1651,7 @@
       let cfg; try { cfg = window.CFSheets.parseCode($('#linkIn').value, LINK && LINK.key); } catch (e) { fail(e.message); return; }
       err.hidden = true; el.disabled = true; el.textContent = 'กำลังเชื่อม…';
       let h; try { h = await window.CFSheets.open(cfg).head(); } catch (e) { fail(e.message); return; }
-      LINK = { url: cfg.url, key: cfg.key, sheet: /^https:\/\/docs\.google\.com\//.test(h.sheet || '') ? h.sheet : '', mark: null };
+      LINK = { url: cfg.url, key: cfg.key, v: cfg.v, sheet: /^https:\/\/docs\.google\.com\//.test(h.sheet || '') ? h.sheet : '', mark: null };
       await persist(); closeSheet(); toast('เชื่อมตารางแล้ว'); askOk = true; syncStart(); render();
     },
     linkCode: () => copyText(window.CFSheets.code(LINK), 'คัดลอกรหัสแล้ว'),
@@ -1628,6 +1659,15 @@
       if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'แตะอีกครั้งเพื่อเลิกเชื่อม (ข้อมูลไม่ถูกลบ)'; return; }
       if (SYNC) SYNC.close(); SYNC = null; LINK = null; syncMsg = ''; syncBad = false; persist(); closeSheet(); toast('เลิกเชื่อมแล้ว'); render();
     },
+    inbox: inboxSheet,
+    inboxDrop: (el) => { BOX.decide(ST, el.dataset.k, false); persist(); render(); inboxSheet(); },
+    inboxTake: (el) => { const n = BOX.decide(ST, el.dataset.k, true); persist(); render(); inboxSheet(); if (n.add || n.edit) toast(tookText(n)); },
+    inboxKeep: () => { BOX.decideDel(ST, false); persist(); render(); inboxSheet(); },
+    inboxDel: (el) => {
+      if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'แตะอีกครั้งเพื่อลบ'; return; }
+      const n = BOX.decideDel(ST, true); persist(); render(); inboxSheet(); toast(`ลบแล้ว ${n} รายการ`);
+    },
+    syncTap: () => { if (!syncBad && BOX.waiting(ST)) inboxSheet(); else A.syncNow(); },
     syncNow: () => { closeSheet(); askOk = true; SYNC.recheck().then((ok) => { askOk = false; if (ok) toast('ข้อมูลตรงกับตารางแล้ว'); }); },
     syncPick: (el) => { const f = askDone; askDone = null; closeSheet(); if (f) f(el.dataset.k); },
     xlImport: () => $('#xlFile').click(),

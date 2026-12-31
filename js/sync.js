@@ -15,20 +15,33 @@
 
   /* o = { remote, mark, state(), blank(st), parse(text), use(st, mark) เปลี่ยนข้อมูลในแอปและบันทึก, note(mark) บันทึกเฉพาะ mark,
            ask({ cloud, at, local }) -> 'cloud' | 'local' | '', status(text, bad) }
+           merge(base, cur) รับการแก้จากตารางเข้าข้อมูลในแอป, settle() ลองรับรายการที่ค้างอีกครั้ง
+     seen = { base, cur } แถวในตารางที่รับเข้าแล้วแต่ตารางยังไม่ถูกเขียนใหม่
      mark = { rev, at, hash } ชุดล่าสุดที่เครื่องนี้กับตารางตรงกัน, sent = hash ของชุดที่ส่งไปแล้วยังไม่ได้รับคำตอบ */
   function create(o) {
-    let mark = o.mark || null, timer = 0, retry = 0, running = null, again = false, asked = false, closed = false;
+    let mark = o.mark || null, timer = 0, retry = 0, running = null, again = false, asked = false, closed = false, layout = false;
     const setMark = (m) => { mark = m; return o.note(m); };
     const dirty = () => !mark || mark.hash !== hash(text(o.state()));
 
-    async function send(t, rev) {
-      const st = JSON.parse(t), h = hash(t);
+    async function send(t, rev, token, depth) {
+      const h = hash(t);
       const sent = ((mark && mark.sent) || []).filter((x) => x !== h).slice(-9).concat(h);
       await setMark(Object.assign({ rev: '', at: null, hash: '' }, mark, { sent: sent }));
-      const r = await o.remote.put(t, rev, st);
+      const r = await o.remote.put(t, rev, JSON.parse(t), token);
       if (closed) return true;
       if (r.conflict) return false;
-      await setMark({ rev: r.rev, at: r.at, hash: h });
+      if (r.edited) {
+        const seen = mark.seen && mark.seen.base === r.baseId ? mark.seen.cur : r.base;
+        if (r.cur.length + 20 < seen.length || r.cur.length > seen.length + 20) await o.remote.keep(t);
+        if (closed) return true;
+        mark = Object.assign({}, mark, { seen: { base: r.baseId, cur: r.cur } });
+        await o.merge(seen, r.cur, mark); // บันทึกในเครื่องพร้อม mark ก่อนเขียนตาราง
+        if (depth > 4) { again = true; return true; }
+        return send(text(o.state()), rev, r.seen, (depth || 0) + 1);
+      }
+      layout = !!r.head;
+      await setMark(Object.assign({ rev: r.rev, at: r.at, hash: h }, r.late && mark.seen ? { seen: mark.seen } : {}));
+      if (r.late) again = true;
       return true;
     }
     async function take(st, row, was) {
@@ -39,14 +52,15 @@
       await o.use(st, mark);
     }
     async function pass(direct) {
+      if (o.state().inbox) o.settle();
       const t = text(o.state());
       if (direct && mark && mark.rev && dirty() && await send(t, mark.rev)) return true;
       const head = await o.remote.head();
       if (closed) return true;
       if (!head.rev) { if (!await send(t, '')) again = true; return true; }
-      if (mark && mark.rev === head.rev) { if (dirty() && !await send(t, head.rev)) again = true; return true; }
+      if (mark && mark.rev === head.rev) { if ((dirty() || head.edited) && !await send(t, head.rev)) again = true; return true; }
       const row = await o.remote.get(), theirs = o.parse(row.data);
-      if (o.blank(o.state()) || (mark && mark.rev && !dirty())) { await take(theirs, row, t); return true; }
+      if (o.blank(o.state()) || (mark && mark.rev && !dirty())) { await take(theirs, row, t); if (head.edited) again = true; return true; }
       if (row.data === t || text(theirs) === t) { await setMark({ rev: row.rev, at: row.at, hash: hash(t) }); return true; }
       // ชุดในตารางคือชุดที่เครื่องนี้ส่งไปเองแต่ไม่ได้รับคำตอบ (เน็ตหลุดหรือปิดแอป) ส่งของใหม่ต่อได้เลย
       if (mark && mark.sent && mark.sent.includes(hash(row.data))) { if (!await send(t, row.rev)) again = true; return true; }
@@ -66,6 +80,7 @@
       for (let i = 0; i < 5; i++) { again = false; ok = await pass(i === 0); if (!again || closed) break; }
       if (closed) return false;
       if (!ok) { o.status('ข้อมูลสองเครื่องไม่ตรงกัน แตะเพื่อเลือก', true); return false; }
+      if (layout) { o.status('หัวคอลัมน์ในชีต รายการ ถูกเปลี่ยน ใส่กลับตามเดิม หรือเปลี่ยนชื่อชีตนั้นเพื่อให้แอปสร้างใหม่', true); return true; }
       o.status('');
       return true;
     }
@@ -83,10 +98,12 @@
     function changed() { if (closed) return; clearTimeout(timer); timer = setTimeout(sync, 1500); }
     const wake = () => { sync(); };
     root.document.addEventListener('visibilitychange', wake); root.addEventListener('online', wake);
+    const poll = setInterval(() => { if (!root.document.hidden && !syncing()) sync(); }, 60000);
+    function syncing() { return !!running; }
     return {
       sync, changed, mark: () => mark,
       recheck: async () => { if (running) await running; asked = false; return sync(); },
-      close() { closed = true; clearTimeout(timer); clearTimeout(retry); root.document.removeEventListener('visibilitychange', wake); root.removeEventListener('online', wake); }
+      close() { closed = true; clearInterval(poll); clearTimeout(timer); clearTimeout(retry); root.document.removeEventListener('visibilitychange', wake); root.removeEventListener('online', wake); }
     };
   }
   const api = { create, text, hash };

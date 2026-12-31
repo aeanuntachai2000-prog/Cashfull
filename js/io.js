@@ -132,18 +132,19 @@
     return { state: next, count: n };
   }
 
-  // Transactions -> template rows (A..J)
-  function txnsToRows(st, from, to) {
+  // Transactions -> template rows (A..J). withId adds a row code as column K: txn id, or id/n for each line of a split bill
+  function txnsToRows(st, from, to, withId) {
     const name = (c) => CF.accName(st, c); let g = 0; const rows = [];
     CF.live(st).filter((t) => t.kind !== 'ob' && t.date >= from && t.date <= to)
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.ts - b.ts))
       .forEach((t) => {
-        const f = t.form || {}, d = { date: t.date }, amt = (s) => (s ? s / 100 : '');
+        const f = t.form || {}, d = { date: t.date }, amt = (s) => (s ? s / 100 : ''), i0 = rows.length;
         if (t.kind === 'exp') {
           if (f.splits && f.splits.length) { g++; f.splits.forEach((s) => rows.push([d, 'รายจ่าย', t.name, name(s.cat), name(f.acc), '', amt(s.amount), '', '', g])); }
           else rows.push([d, 'รายจ่าย', t.name, name(f.cat), name(f.acc), '', amt(f.amount), '', '', '']);
         } else if (t.kind === 'inc') rows.push([d, 'รายรับ', t.name, name(f.cat), name(f.acc), '', amt(f.amount), amt(f.wht), amt(f.ss), '']);
         else if (t.kind === 'tr') rows.push([d, 'โอน', t.name, '', name(f.from), name(f.to), amt(f.amount), '', '', '']);
+        if (withId) for (let i = i0; i < rows.length; i++) rows[i].push(rows.length - i0 > 1 || (f.splits && f.splits.length) ? t.id + '/' + (i - i0) : t.id);
       });
     return rows;
   }
